@@ -242,8 +242,11 @@ void main() {
     await t.pump();
   });
   shot('batch_reading', phone, (t) async {
-    final s = await fakeState(api: _Slow());
-    return sheet(BatchSheet(state: s, urls: const ['https://vimeo.com/1', 'https://vimeo.com/2', 'https://vimeo.com/3']));
+    final s = await fakeState(api: _Reads());
+    return sheet(BatchSheet(
+      state: s,
+      urls: const ['https://vimeo.com/76979871', 'https://vimeo.com/1084537', 'https://vimeo.com/channels/staffpicks/52843511', 'https://soundcloud.com/blender-foundation/sintel-theme'],
+    ));
   });
   shot('settings_parallel', phone, (t) async => SettingsScreen(state: await state()), then: (t) async {
     await t.drag(find.byType(ListView), const Offset(0, -300));
@@ -251,19 +254,24 @@ void main() {
   });
   shot('queue_parallel', phone, (t) async {
     final now = DateTime.now();
-    DownloadRecord job(String id, String title, String thumb, JobState st, double pct, {int? eta}) => DownloadRecord(
-      id: id, url: 'https://vimeo.com/$id', site: 'vimeo', title: title, kind: MediaKind.video, qualityLabel: '1080p', selector: 'b',
-      createdAt: now, state: st, percent: pct, etaSec: eta, speedBps: st == JobState.downloading ? 2900000 : null, expectedBytes: 410 * _mb, paced: true,
+    DownloadRecord job(String id, String title, String thumb, JobState st, double pct, int mb, {String quality = '1080p', int? eta, int? speed}) => DownloadRecord(
+      id: id, url: 'https://vimeo.com/$id', site: 'vimeo', title: title, kind: MediaKind.video, qualityLabel: quality, selector: 'b',
+      createdAt: now, state: st, percent: pct, etaSec: eta, speedBps: speed, expectedBytes: mb * _mb, paced: true,
     )..thumbPath = _thumb(thumb);
+    // Time left is size left ÷ speed. Agent 327 keeps the website's 62 % and
+    // 0:42: 38 % of 238 MiB is 94.8 million bytes, at 2.26 million a second
+    // while it shares the line. Cosmos: 79 % of 802 MiB at 1.9 million a
+    // second is 5:50.
+    const agentSpeed = 2258000, cosmosSpeed = 1900000;
     final s = await fakeState(records: [
-      job('p1', 'Sintel', 'sintel_max', JobState.downloading, 64, eta: 38),
-      job('p2', 'Big Buck Bunny', 'bbb', JobState.downloading, 21, eta: 140),
-      job('p3', 'Tears of Steel', 'tos_max', JobState.queued, 0),
-      job('p4', 'Elephants Dream', 'elephants', JobState.queued, 0),
+      job('p1', 'Agent 327: Operation Barbershop', 'agent', JobState.downloading, 62, 238, eta: 42, speed: agentSpeed),
+      job('p2', 'Cosmos Laundromat', 'sintel', JobState.downloading, 21, 802, eta: 350, speed: cosmosSpeed),
+      job('p3', 'Spring', 'spring', JobState.queued, 0, 480),
+      job('p4', 'Elephants Dream', 'elephants', JobState.queued, 0, 515),
     ]);
     // Live numbers arrive as engine events, as on the phone.
-    s.engine.onJobUpdate(JobUpdate(jobId: 'p1', state: JobState.downloading, percent: 64, etaSec: 38, speedBps: 2900000));
-    s.engine.onJobUpdate(JobUpdate(jobId: 'p2', state: JobState.downloading, percent: 21, etaSec: 140, speedBps: 2100000));
+    s.engine.onJobUpdate(JobUpdate(jobId: 'p1', state: JobState.downloading, percent: 62, etaSec: 42, speedBps: agentSpeed));
+    s.engine.onJobUpdate(JobUpdate(jobId: 'p2', state: JobState.downloading, percent: 21, etaSec: 350, speedBps: cosmosSpeed));
     return Shell(state: s, initialTab: 1, readClipboard: false);
   });
 
@@ -290,9 +298,15 @@ void main() {
   }, skip: !_enabled, timeout: const Timeout(Duration(minutes: 3)));
 }
 
-class _Slow extends FakeEngineApi {
+/// Answers the first link, finds the second private, and holds the rest, so
+/// the reading sheet shows a read row, a failed row, one being read and one waiting.
+class _Reads extends FakeEngineApi {
   @override
-  Future<String> fetchInfo(String url) => Completer<String>().future;
+  Future<String> fetchInfo(String url) async {
+    if (url.endsWith('1084537')) throw PlatformException(code: 'engine', message: 'ERROR: [vimeo] 1084537: Private video');
+    if (url.endsWith('76979871')) return super.fetchInfo(url);
+    return Completer<String>().future;
+  }
 }
 
 String _f(String name, [String size = '360x800']) => '$_out/${name}_$size.png';
@@ -326,7 +340,7 @@ Future<void> _composeBoard() async {
       ('Verse, playing', _f('player_audio_meter_verse')), ('Chorus, playing', _f('player_audio_meter_chorus')), ('Break, paused: bars still', _f('player_audio_meter_paused_break')),
     ]),
     ('5 · Playlist, pasted links, parallel', 5, [
-      ('Playlist: one quality, untick any', _f('batch_playlist')), ('Pasted links, audio, one left out', _f('batch_pasted_audio')), ('Reading 1 of 3 links', _f('batch_reading')),
+      ('Playlist: one quality, untick any', _f('batch_playlist')), ('Pasted links, audio, one left out', _f('batch_pasted_audio')), ('Reading links: read, private, reading, waiting', _f('batch_reading')),
       ('Settings: At the same time', _f('settings_parallel')), ('Queue: two running, two waiting', _f('queue_parallel')),
     ]),
     ('3 · Smoothness: six frames 1/60 s apart, then 1/10 s apart (stills cannot show fps)', 4, [
