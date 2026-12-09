@@ -1,0 +1,1057 @@
+import 'dart:math' show max, min;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../bridge/engine.dart';
+import '../../core/brand.dart';
+import '../../core/format.dart';
+import '../../core/share_ready.dart';
+import '../../core/theme.dart';
+import '../../data/app_state.dart';
+import '../../data/models.dart';
+import '../glyphs.dart';
+import '../kit.dart';
+import '../dot_art.dart';
+import '../matrix.dart';
+import '../widgets.dart';
+import 'convert_sheet.dart';
+import 'player.dart';
+import 'sheet.dart';
+
+/// Everything saved, as a dense searchable list. A row plays on tap; its menu
+/// holds play, share, convert and delete. Long-press picks several.
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({super.key, required this.state, this.onAdd, this.initialQuery = '', this.initialGroup = LibraryGroup.date});
+
+  final AppState state;
+  final VoidCallback? onAdd;
+
+  /// For previews: a search already typed.
+  final String initialQuery;
+
+  /// For previews: the grouping chip already picked.
+  final LibraryGroup initialGroup;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+enum _Filter { all, video, audio }
+
+/// How the rows are grouped. [ready] also hides files that need converting.
+enum LibraryGroup { date, site, channel, ready }
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  late final _query = TextEditingController(text: widget.initialQuery);
+  _Filter _filter = _Filter.all;
+  late LibraryGroup _by = widget.initialGroup;
+  final _selected = <String>{};
+
+  AppState get s => widget.state;
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  bool _matches(DownloadRecord r) {
+    final q = _query.text.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    // Search runs over every group's rows, so it finds a channel or site by name too.
+    return r.title.toLowerCase().contains(q) ||
+        (r.uploader?.toLowerCase().contains(q) ?? false) ||
+        r.site.contains(q) ||
+        siteLabel(r.site).toLowerCase().contains(q);
+  }
+
+  bool _inGroup(DownloadRecord r) => _by != LibraryGroup.ready || postTargets(r).isNotEmpty;
+
+  int _count(MediaKind? kind) => s.saved.where((r) => (kind == null || r.kind == kind) && _inGroup(r) && _matches(r)).length;
+
+  List<DownloadRecord> _visible() => s.saved.where((r) {
+    if (_filter == _Filter.video && r.kind != MediaKind.video) return false;
+    if (_filter == _Filter.audio && r.kind != MediaKind.audio) return false;
+    return _inGroup(r) && _matches(r);
+  }).toList();
+
+  Future<void> _delete(List<DownloadRecord> items) async {
+    final ok = await showAppSheet<bool>(context, (context) => _DeleteConfirm(count: items.length));
+    if (ok != true) return;
+    final failed = await s.deleteSaved(items);
+    setState(_selected.clear);
+    if (failed > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$failed ${failed == 1 ? 'file' : 'files'} could not be deleted. Try from your gallery.')),
+      );
+    }
+  }
+
+  void _toggle(DownloadRecord r) => setState(() {
+    if (!_selected.remove(r.id)) _selected.add(r.id);
+  });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: s,
+    builder: (context, _) {
+      final all = s.saved;
+      final visible = _visible();
+      final selecting = _selected.isNotEmpty;
+      final chosen = all.where((r) => _selected.contains(r.id)).toList();
+      final missing = all.where((r) => r.missing).length;
+      return PopScope(
+        canPop: !selecting,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(_selected.clear);
+        },
+        child: ColoredBox(
+          color: Tone.page,
+          child: SafeArea(
+            bottom: false,
+            child: RefreshIndicator(
+              color: Tone.text,
+              backgroundColor: Tone.surface2,
+              onRefresh: s.refreshFiles,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: selecting
+                        ? _SelectionBar(
+                            count: _selected.length,
+                            onDone: () => setState(_selected.clear),
+                            onShare: () => s.engine.shareFiles([
+                              for (final r in chosen)
+                                if (r.mediaUri != null && !r.missing) r.mediaUri!,
+                            ]),
+                            onDelete: () => _delete(chosen),
+                          )
+                        : const PageHead('Library'),
+                  ),
+                  // While the first check runs, the totals row holds its place
+                  // with unlit pixels, so nothing shifts when the counts land.
+                  if (!selecting && (all.isNotEmpty || s.checkingFiles))
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                      sliver: SliverToBoxAdapter(child: all.isEmpty ? const _TotalsPlaceholder() : _Totals(state: s)),
+                    ),
+                  // Kept while the first check runs, so the header does not jump when rows arrive.
+                  if (all.isNotEmpty || s.checkingFiles) ...[
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      sliver: SliverToBoxAdapter(child: _SearchField(controller: _query, onChanged: () => setState(() {}))),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: Segmented<_Filter>(
+                          // Counts follow the search, so a miss reads 0 everywhere; none while loading.
+                          items: [
+                            (_Filter.all, all.isEmpty ? 'All' : 'All  ${_count(null)}', null, true),
+                            (_Filter.video, all.isEmpty ? 'Video' : 'Video  ${_count(MediaKind.video)}', Glyph.film, true),
+                            (_Filter.audio, all.isEmpty ? 'Audio' : 'Audio  ${_count(MediaKind.audio)}', Glyph.music, true),
+                          ],
+                          value: _filter,
+                          tints: const {_Filter.video: Hue.video, _Filter.audio: Hue.audio},
+                          onChanged: (f) => setState(() => _filter = f),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: _GroupChips(value: _by, onChanged: (g) => setState(() => _by = g)),
+                    ),
+                    if (_by == LibraryGroup.ready && all.isNotEmpty)
+                      const SliverPadding(
+                        padding: EdgeInsets.fromLTRB(20, 2, 20, 0),
+                        sliver: SliverToBoxAdapter(
+                          child: Text('Videos WhatsApp and Instagram take as they are, with no converting.', style: Txt.caption),
+                        ),
+                      ),
+                  ],
+                  // Checking that files still exist: a dot line under the filters.
+                  if (s.checkingFiles && all.isNotEmpty)
+                    const SliverPadding(
+                      padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: Row(
+                          children: [
+                            Expanded(child: MatrixScan(height: 4, rows: 1, neutral: true)),
+                            SizedBox(width: 10),
+                            Text('Checking your files', style: Txt.caption),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (missing > 0 && _query.text.isEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      sliver: SliverToBoxAdapter(child: _MissingNote(count: missing, onClear: () => all.where((r) => r.missing).toList().forEach(s.removeRecord))),
+                    ),
+                  if (all.isEmpty && s.checkingFiles)
+                    SliverList.list(
+                      children: [
+                        const SizedBox(height: 14),
+                        for (var i = 0; i < 12; i++) const _SkeletonRow(),
+                      ],
+                    )
+                  else if (all.isEmpty)
+                    // The same props art and tips as Home's empty state.
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 64, 24, 0),
+                        child: Column(
+                          children: [
+                            const DotArt(DotScene.shelf, width: 300),
+                            const SizedBox(height: 22),
+                            Text('Your library is empty', style: Txt.heading.copyWith(fontSize: 19)),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Everything you save lands here, and in your gallery and music apps too.',
+                              textAlign: TextAlign.center,
+                              style: Txt.body,
+                            ),
+                            if (widget.onAdd != null) ...[
+                              const SizedBox(height: 20),
+                              PrimaryButton(
+                                label: 'Paste a link',
+                                height: 48,
+                                leading: const GlyphIcon(Glyph.download, size: 18, color: Tone.onPrimary, stroke: 2.2),
+                                onTap: widget.onAdd,
+                              ),
+                            ],
+                            const SizedBox(height: 26),
+                            const _Tip(glyph: Glyph.film, colour: Hue.video, text: 'Videos show here and in your gallery'),
+                            const SizedBox(height: 12),
+                            const _Tip(glyph: Glyph.music, colour: Hue.audio, text: 'Songs show here and in your music app'),
+                            const SizedBox(height: 12),
+                            const _Tip(icon: Icons.ios_share_rounded, colour: Tone.text, text: 'Share from any app and pick $appName'),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (visible.isEmpty && _by == LibraryGroup.ready && _query.text.trim().isEmpty)
+                    SliverToBoxAdapter(
+                      child: _ReadyEmpty(
+                        audioOnly: _filter == _Filter.audio,
+                        videos: all.where((r) => r.kind == MediaKind.video && !r.missing).length,
+                        onConvert: () => showPickVideoSheet(context, s),
+                        onShowAll: () => setState(() {
+                          _by = LibraryGroup.date;
+                          _filter = _Filter.all;
+                        }),
+                      ),
+                    )
+                  else if (visible.isEmpty)
+                    SliverToBoxAdapter(child: _NoMatch(query: _query.text.trim(), filter: _filter, onClear: () => setState(() {
+                      _query.clear();
+                      _filter = _Filter.all;
+                    })))
+                  else
+                    ..._grouped(visible, selecting),
+                  if (visible.isNotEmpty && !selecting)
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
+                        child: Text('Long-press a row to pick several.', style: Txt.caption),
+                      ),
+                    ),
+                  // The floating bar's height is the body's bottom padding.
+                  SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 16)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  /// Rows under "Today", "Yesterday", "This week" and "Earlier", by calendar
+  /// day, the same way Home's Recent rows word it.
+  ///
+  /// The other chips group by site, by channel, or by where a file can be
+  /// posted as it is. Groups keep the order of their newest save.
+  List<Widget> _grouped(List<DownloadRecord> rows, bool selecting) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    String byDate(DownloadRecord r) {
+      final t = r.finishedAt ?? r.createdAt;
+      final days = today.difference(DateTime(t.year, t.month, t.day)).inDays;
+      return days <= 0 ? 'Today' : days == 1 ? 'Yesterday' : days < 7 ? 'This week' : 'Earlier';
+    }
+
+    String byPost(DownloadRecord r) {
+      final t = postTargets(r);
+      return t.length == 2 ? _fitsBoth : t.contains(PostTarget.whatsapp) ? 'WhatsApp' : 'Instagram';
+    }
+
+    final bucket = switch (_by) {
+      LibraryGroup.date => byDate,
+      LibraryGroup.site => (DownloadRecord r) => siteLabel(r.site),
+      LibraryGroup.channel => (DownloadRecord r) => r.uploader ?? 'No channel',
+      LibraryGroup.ready => byPost,
+    };
+    final groups = <String, List<DownloadRecord>>{};
+    if (_by == LibraryGroup.ready) {
+      for (final k in const [_fitsBoth, 'WhatsApp', 'Instagram']) {
+        groups[k] = [];
+      }
+    }
+    for (final r in rows) {
+      groups.putIfAbsent(bucket(r), () => []).add(r);
+    }
+    groups.removeWhere((_, v) => v.isEmpty);
+    return [
+      for (final MapEntry(key: label, value: items) in groups.entries) ...[
+        SliverToBoxAdapter(child: TagLabel('$label · ${items.length}', padding: const EdgeInsets.fromLTRB(20, 14, 20, 2))),
+        if (label == _fitsBoth)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 2),
+              child: Text('Post these to WhatsApp or Instagram as they are', style: Txt.caption),
+            ),
+          ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          sliver: SliverList.list(
+            children: [
+              for (final r in items)
+                _LibraryRow(
+                  record: r,
+                  selected: selecting ? _selected.contains(r.id) : null,
+                  onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
+                  onLongPress: () => _toggle(r),
+                  onMenu: () => _actions(r),
+                ),
+            ],
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _actions(DownloadRecord r) async {
+    final action = await showAppSheet<String>(context, (context) => _RowMenu(record: r));
+    if (!mounted || action == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    switch (action) {
+      case 'play':
+        await openPlayer(context, s, r);
+      case 'convert':
+        await showConvertSheet(context, s, r);
+      case 'share':
+        await s.engine.shareFiles([r.mediaUri!]);
+      case 'open':
+        await s.engine.openFile(r.mediaUri!);
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: r.url));
+        messenger.showSnackBar(const SnackBar(content: Text('Link copied')));
+      case 'again':
+        await s.downloadAgain(r);
+        messenger.showSnackBar(SnackBar(content: Text('Downloading “${r.title}” again')));
+      case 'remove':
+        s.removeRecord(r);
+      case 'delete':
+        await _delete([r]);
+    }
+  }
+}
+
+/// The Ready to post group for files both apps take.
+const _fitsBoth = 'Fits both';
+
+String _quality(DownloadRecord r) {
+  if (r.kind == MediaKind.video) return r.qualityLabel;
+  final ext = r.fileFormat;
+  return ext.isEmpty ? 'AUDIO' : ext;
+}
+
+/// One saved file: 16:9 thumbnail with its length, title, one mono line and a menu.
+class _LibraryRow extends StatelessWidget {
+  const _LibraryRow({required this.record, required this.onTap, required this.onLongPress, required this.onMenu, this.selected});
+
+  final DownloadRecord record;
+  final bool? selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = record;
+    final audio = r.kind == MediaKind.audio;
+    final length = formatDuration(r.durationSec);
+    final on = selected ?? false;
+    final large = MediaQuery.textScalerOf(context).scale(10) > 11.5;
+    return Semantics(
+      selected: on,
+      child: Material(
+        color: on ? Tone.surface2 : Colors.transparent,
+        borderRadius: BorderRadius.circular(Corner.field),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            // About 12 px between rows at any text size.
+            padding: EdgeInsets.fromLTRB(12, large ? 8 : 4, 4, large ? 8 : 4),
+            child: Row(
+              children: [
+                if (selected != null) ...[
+                  _Check(on: on),
+                  const SizedBox(width: 12),
+                ],
+                Stack(
+                  children: [
+                    MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 64, height: 36, radius: 6, dim: r.missing),
+                    // Songs keep their note clear; their length goes in the line instead.
+                    if (length.isNotEmpty && !r.missing && !audio)
+                      Positioned(
+                        right: 3,
+                        bottom: 3,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                          decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(3)),
+                          child: Text(length, style: Txt.dataSmall.copyWith(fontSize: 9, color: Tone.text)),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(color: r.missing ? Tone.text3 : Tone.text)),
+                      const SizedBox(height: 3),
+                      if (r.missing)
+                        Text('Missing · tap to remove', maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.dataSmall.copyWith(color: Hue.failed))
+                      else
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: '${_quality(r)}  ', style: TextStyle(color: audio ? Hue.audio : Hue.video)),
+                              // At large text the site drops off so the line is never cut mid-word.
+                              TextSpan(
+                                text: [
+                                  if (audio && length.isNotEmpty) length,
+                                  formatBytes(r.sizeBytes),
+                                  // Songs show their length instead of the site, so the line fits.
+                                  // A converted file's label ("Instagram Reels") already fills the line.
+                                  if (!large && !audio && r.convertPreset == null) siteLabel(r.site),
+                                ].join(' · '),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Txt.dataSmall,
+                        ),
+                    ],
+                  ),
+                ),
+                if (selected == null)
+                  // 44 x 44 keeps the tap target while the row stays 52 dp tall.
+                  IconButton(
+                    tooltip: 'More for ${r.title}',
+                    onPressed: onMenu,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+                    icon: const Icon(Icons.more_vert_rounded, size: 20, color: Tone.text2),
+                  )
+                else
+                  const SizedBox(width: 12),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Check extends StatelessWidget {
+  const _Check({required this.on});
+
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 160),
+    width: 22,
+    height: 22,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: on ? Tone.primary : null,
+      border: on ? null : Border.all(color: Tone.control, width: 2),
+    ),
+    child: on ? const Center(child: GlyphIcon(Glyph.check, size: 12, color: Tone.onPrimary, stroke: 2.8)) : null,
+  );
+}
+
+/// A row's place while files are checked: a scanning thumbnail and two bars.
+class _SkeletonRow extends StatelessWidget {
+  const _SkeletonRow();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+    child: Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.all(Radius.circular(6)),
+          child: ColoredBox(color: Tone.surface2, child: SizedBox(width: 64, height: 36, child: MatrixScan(height: 36, rows: 4, neutral: true))),
+        ),
+        SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Skeleton(height: 13, width: 180, radius: 4), SizedBox(height: 7), Skeleton(height: 10, width: 120, radius: 4)],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SelectionBar extends StatelessWidget {
+  const _SelectionBar({required this.count, required this.onDone, required this.onShare, required this.onDelete});
+
+  final int count;
+  final VoidCallback onDone;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 14, 8, 0),
+    child: SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          IconButton(tooltip: 'Done', onPressed: onDone, icon: const GlyphIcon(Glyph.close, size: 18, color: Tone.text)),
+          const SizedBox(width: 4),
+          Expanded(child: Text('$count selected', style: Txt.heading.copyWith(fontSize: 17))),
+          IconButton(tooltip: 'Share', onPressed: onShare, icon: const Icon(Icons.ios_share_rounded, size: 19, color: Tone.text)),
+          IconButton(tooltip: 'Delete', onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 21, color: Hue.failed)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    OutlineInputBorder edge(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(Corner.field), borderSide: BorderSide(color: c));
+    return SizedBox(
+      height: 48,
+      child: TextField(
+        controller: controller,
+        onChanged: (_) => onChanged(),
+        textInputAction: TextInputAction.search,
+        style: Txt.rowTitle,
+        cursorColor: Tone.text,
+        decoration: InputDecoration(
+          hintText: 'Search your library',
+          hintStyle: Txt.rowTitle.copyWith(color: Tone.text3),
+          prefixIcon: const Icon(Icons.search_rounded, size: 20, color: Tone.text2),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: () {
+                    controller.clear();
+                    onChanged();
+                  },
+                  icon: const GlyphIcon(Glyph.close, size: 16, color: Tone.text2),
+                ),
+          filled: true,
+          fillColor: Tone.surface2,
+          contentPadding: EdgeInsets.zero,
+          enabledBorder: edge(Tone.control),
+          focusedBorder: edge(Tone.text),
+        ),
+      ),
+    );
+  }
+}
+
+/// Files deleted outside the app, with a way to clear them from the list.
+class _MissingNote extends StatelessWidget {
+  const _MissingNote({required this.count, required this.onClear});
+
+  final int count;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 0, 4, 0),
+    decoration: BoxDecoration(
+      color: Tone.surface1,
+      borderRadius: BorderRadius.circular(Corner.field),
+      border: Border.all(color: Tone.hairline),
+    ),
+    child: Row(
+      children: [
+        Container(width: 6, height: 6, decoration: const BoxDecoration(color: Hue.failed, shape: BoxShape.circle)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            count == 1 ? '1 file was deleted outside $appName' : '$count files were deleted outside $appName',
+            style: Txt.label,
+          ),
+        ),
+        TextButton(
+          onPressed: onClear,
+          style: TextButton.styleFrom(foregroundColor: Tone.text, minimumSize: const Size(48, 44), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+          child: const Text('Clear'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Search or filter with nothing to show.
+class _NoMatch extends StatelessWidget {
+  const _NoMatch({required this.query, required this.filter, required this.onClear});
+
+  final String query;
+  final _Filter filter;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, body) = query.isNotEmpty
+        ? ('Nothing matches “$query”', 'Search looks at titles, channels and sites.')
+        : filter == _Filter.audio
+        ? ('No songs yet', 'Pick Audio in the download sheet to save a link as M4A or MP3.')
+        : ('No videos yet', 'Pick Video in the download sheet. Videos land here and in your gallery.');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 48, 32, 0),
+      child: StateBlock(
+        art: DotArt(query.isNotEmpty ? DotScene.search : DotScene.shelf, width: 260),
+        title: title,
+        body: body,
+        action: SecondaryButton(label: query.isNotEmpty ? 'Clear search' : 'Show everything', expand: false, onTap: onClear),
+      ),
+    );
+  }
+}
+
+/// The library at a glance: file count and size as dot-matrix figures, and a
+/// dot meter of how much of the phone storage the saves take, video off-white and audio grey.
+class _Totals extends StatelessWidget {
+  const _Totals({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = state.saved.where((r) => !r.missing).toList();
+    // The lit length is the saves' share of the phone, the same number Settings
+    // uses; inside it, off-white video and grey audio. The rest stays unlit.
+    int bytes(MediaKind k) => all.where((r) => r.kind == k).fold(0, (a, r) => a + (r.sizeBytes ?? 0));
+    final v = bytes(MediaKind.video), a = bytes(MediaKind.audio);
+    final total = v + a;
+    final phone = state.storage?.$2 ?? 0;
+    // shortcut: small libraries keep a few lit dots and audio keeps one, so the
+    // split stays visible; the meter is exact only once saves pass about 5%.
+    final lit = phone == 0 || total == 0 ? 0.0 : min(max(total / phone, 0.05), 1.0);
+    final audioShare = a == 0 ? 0.0 : lit * max(a / total, 0.25);
+    final videoShare = v == 0 ? 0.0 : lit - audioShare;
+    final size = formatBytes(state.savedBytes); // e.g. "4.1 GB"
+    final parts = size.split(' ');
+    Widget figure(String value, String unit) => Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Scales with the text size, like the labels beside it; at 3 px the
+        // pixels are big enough that "4.1" reads cleanly.
+        // Big enough that each dot reads on its own (a cell of about 4 dp),
+        // with no unlit dots, so the figure is a grid of dots, not an outline.
+        DotDigits(value, pixel: MediaQuery.textScalerOf(context).scale(4.2), ghost: false),
+        const SizedBox(width: 5),
+        Padding(padding: const EdgeInsets.only(bottom: 1), child: Text(unit, style: Txt.tag.copyWith(color: Tone.text2))),
+      ],
+    );
+    // One slim strip, so the list still shows eight rows.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            figure('${state.saved.length}', state.saved.length == 1 ? 'FILE' : 'FILES'),
+            const SizedBox(width: 16),
+            if (parts.length == 2) figure(parts[0], parts[1]),
+            const SizedBox(width: 16),
+            if (lit > 0)
+              // Neutral like the player's seek bar: lilac to sky means saving, and nothing here is.
+              Expanded(
+                child: DotMeter(
+                  segments: [(videoShare, const Color(0xFFEDEDED)), (audioShare, const Color(0xFF8E8C96))],
+                  off: const Color(0xFF2A2A2A),
+                  height: 6,
+                  rows: 2,
+                ),
+              )
+            else
+              const Spacer(),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The totals row before the counts are known: the same figures as unlit pixels.
+class _TotalsPlaceholder extends StatelessWidget {
+  const _TotalsPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final px = MediaQuery.textScalerOf(context).scale(4.2);
+    Widget figure(String shape, String unit) => Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        DotDigits(shape, pixel: px, colour: Tone.surface3, ghost: false),
+        const SizedBox(width: 5),
+        Text(unit, style: Txt.tag.copyWith(color: Tone.text3)),
+      ],
+    );
+    return Semantics(
+      label: 'Counting your files',
+      child: Row(
+        children: [
+          figure('88', 'FILES'),
+          const SizedBox(width: 16),
+          figure('8.8', 'GB'),
+          const SizedBox(width: 16),
+          const Expanded(child: MatrixScan(height: 6, rows: 2, neutral: true)),
+        ],
+      ),
+    );
+  }
+}
+
+/// "GROUP  Date  Site  Channel  Ready to post": flat chips, the picked one
+/// filled. They scroll sideways when large text makes them wider than the screen.
+class _GroupChips extends StatelessWidget {
+  const _GroupChips({required this.value, required this.onChanged});
+
+  final LibraryGroup value;
+  final ValueChanged<LibraryGroup> onChanged;
+
+  static const _labels = {
+    LibraryGroup.date: 'Date',
+    LibraryGroup.site: 'Site',
+    LibraryGroup.channel: 'Channel',
+    LibraryGroup.ready: 'Ready to post',
+  };
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 6, 0, 2),
+    child: Row(
+      children: [
+        // The label stays put; only the chips scroll, so nothing is cut mid-word.
+        Padding(padding: const EdgeInsets.only(right: 10), child: Text('GROUP', style: Txt.tag.copyWith(color: Tone.text3))),
+        Expanded(
+          // A 32 dp fade at the right edge, so a chip that runs off reads as
+          // "more this way", not as a word cut in half. It drops to about 60 %
+          // black within its first 8 dp, then eases out to the edge.
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) {
+              double at(double dp) => ((bounds.width - dp) / bounds.width).clamp(0.0, 1.0);
+              return LinearGradient(
+                colors: const [Colors.white, Colors.white, Color(0x66FFFFFF), Color(0x00FFFFFF)],
+                stops: [0, at(32), at(24), 1],
+              ).createShader(bounds);
+            },
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 32),
+              child: Row(children: _chips()),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  List<Widget> _chips() => [
+        for (final MapEntry(key: g, value: label) in _labels.entries)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Semantics(
+              button: true,
+              selected: g == value,
+              label: 'Group by $label',
+              excludeSemantics: true,
+              child: InkWell(
+                onTap: () => onChanged(g),
+                borderRadius: BorderRadius.circular(10),
+                // 44 dp tall to tap, 34 dp to see.
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    constraints: const BoxConstraints(minHeight: 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: g == value ? Tone.surface3 : Tone.page,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: g == value ? Tone.text2 : Tone.control),
+                    ),
+                    child: Text(
+                      label,
+                      style: Txt.label.copyWith(color: g == value ? Tone.text : Tone.text2, fontWeight: g == value ? FontWeight.w600 : FontWeight.w500),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ];
+}
+
+/// Ready to post with nothing ready: what the apps take, and Convert.
+class _ReadyEmpty extends StatelessWidget {
+  const _ReadyEmpty({required this.audioOnly, required this.videos, required this.onConvert, required this.onShowAll});
+
+  final bool audioOnly;
+  final int videos;
+  final VoidCallback onConvert;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(32, 40, 32, 0),
+    child: StateBlock(
+      art: const DotArt(DotScene.search, width: 240),
+      title: audioOnly ? 'Songs are not posted as they are' : 'Nothing is ready to post yet',
+      body: audioOnly
+          ? 'Ready to post lists videos only.'
+          : 'WhatsApp takes H.264 up to 720p and 64\u00A0MB. Instagram wants a tall 9:16 or 4:5 frame. Convert a video to make one.',
+      action: audioOnly || videos == 0
+          ? SecondaryButton(label: 'Show everything', expand: false, onTap: onShowAll)
+          : PrimaryButton(label: 'Convert a video', height: 48, onTap: onConvert),
+    ),
+  );
+}
+
+/// A neutral icon well and one line, as on Home's empty state; only the glyph has colour.
+class _Tip extends StatelessWidget {
+  const _Tip({this.glyph, this.icon, required this.colour, required this.text});
+
+  final Glyph? glyph;
+  final IconData? icon;
+  final Color colour;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(color: Tone.well, borderRadius: BorderRadius.circular(10)),
+        child: Center(child: icon != null ? Icon(icon, size: 18, color: colour) : GlyphIcon(glyph!, size: 17, color: colour, stroke: 1.9)),
+      ),
+      const SizedBox(width: 12),
+      Expanded(child: Text(text, style: Txt.label)),
+    ],
+  );
+}
+
+/// A row's menu: the file at the top, the four main actions, then the rest.
+class _RowMenu extends StatelessWidget {
+  const _RowMenu({required this.record});
+
+  final DownloadRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = record;
+    final canConvert = r.kind == MediaKind.video && !r.missing && r.mediaUri != null;
+    void pick(String a) => Navigator.pop(context, a);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.paddingOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 96, height: 54, radius: Corner.thumb, dim: r.missing),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: '${_quality(r)}  ', style: TextStyle(color: r.kind == MediaKind.audio ? Hue.audio : Hue.video)),
+                          TextSpan(text: '${formatBytes(r.sizeBytes)} · ${siteLabel(r.site)}'),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Txt.dataSmall,
+                    ),
+                    if (r.folder != null) ...[const SizedBox(height: 2), Text(r.folder!, style: Txt.dataSmall)],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          if (!r.missing) ...[
+            Row(
+              children: [
+                _MenuTile(glyph: Glyph.play, label: 'Play', strong: true, onTap: () => pick('play')),
+                const SizedBox(width: 8),
+                _MenuTile(icon: Icons.ios_share_rounded, label: 'Share', colour: Tone.text, onTap: () => pick('share')),
+                const SizedBox(width: 8),
+                _MenuTile(glyph: Glyph.convert, label: 'Convert', colour: Tone.text2, onTap: canConvert ? () => pick('convert') : null),
+                const SizedBox(width: 8),
+                _MenuTile(icon: Icons.delete_outline_rounded, label: 'Delete', colour: Hue.failed, onTap: () => pick('delete')),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          RowGroup(
+            children: [
+              if (!r.missing) _MenuRow(icon: Icons.open_in_new_rounded, label: 'Open with another app', onTap: () => pick('open')),
+              _MenuRow(glyph: Glyph.link, label: 'Copy link', onTap: () => pick('copy')),
+              _MenuRow(glyph: Glyph.retry, label: 'Download again', onTap: () => pick('again')),
+              if (r.missing) _MenuRow(glyph: Glyph.close, label: 'Remove from list', onTap: () => pick('remove')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MenuTile extends StatelessWidget {
+  const _MenuTile({required this.label, required this.onTap, this.glyph, this.icon, this.colour = Tone.text, this.strong = false});
+
+  final Glyph? glyph;
+  final IconData? icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color colour;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = onTap != null;
+    final fg = strong ? Tone.onPrimary : (on ? colour : Tone.text3);
+    return Expanded(
+      child: Semantics(
+        button: true,
+        enabled: on,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: strong ? Tone.primary : Tone.surface2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Corner.field),
+            side: strong ? BorderSide.none : const BorderSide(color: Tone.hairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: 72,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (glyph != null) GlyphIcon(glyph!, size: 20, color: fg, stroke: 2) else Icon(icon, size: 21, color: fg),
+                  const SizedBox(height: 7),
+                  Text(label, style: Txt.label.copyWith(color: strong ? Tone.onPrimary : (on ? Tone.text : Tone.text3), fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.label, required this.onTap, this.glyph, this.icon});
+
+  final Glyph? glyph;
+  final IconData? icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      child: Row(
+        children: [
+          if (glyph != null) GlyphIcon(glyph!, size: 18, color: Tone.text2) else Icon(icon, size: 19, color: Tone.text2),
+          const SizedBox(width: 14),
+          Expanded(child: Text(label, style: Txt.rowTitle)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Deleting removes the file from the phone, so it asks once, with Keep as the safe default.
+class _DeleteConfirm extends StatelessWidget {
+  const _DeleteConfirm({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.paddingOf(context).bottom),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(count == 1 ? 'Delete this file?' : 'Delete $count files?', style: Txt.heading.copyWith(fontSize: 18)),
+        const SizedBox(height: 6),
+        const Text('It is removed from your phone, not just from $appName.', style: Txt.body),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            Expanded(child: SecondaryButton(label: 'Keep', onTap: () => Navigator.pop(context, false))),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Material(
+                color: Hue.failed,
+                borderRadius: BorderRadius.circular(Corner.field),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => Navigator.pop(context, true),
+                  child: SizedBox(height: 48, child: Center(child: Text('Delete', style: Txt.button.copyWith(color: Tone.onPrimary)))),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
