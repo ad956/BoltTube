@@ -90,6 +90,8 @@ class DownloadQueueTest {
         val levels = Envelope.levels(doubleArrayOf(0.0, 500.0, 1000.0, 4000.0))
         assertEquals(0, levels[0].toInt() and 0xFF)
         assertEquals(255, levels[3].toInt() and 0xFF)
+        // The 98th percentile sits at 78 % of the height, leaving room for hits.
+        assertEquals(198, levels[2].toInt() and 0xFF)
         assertTrue((levels[1].toInt() and 0xFF) < (levels[2].toInt() and 0xFF))
         assertArrayEquals(ByteArray(0), Envelope.levels(DoubleArray(0)))
     }

@@ -75,12 +75,20 @@ object Envelope {
     /**
      * Windows scaled to bytes against the song's own loud passages (the 98th
      * percentile, so one spike doesn't flatten the rest), with a gentle curve
-     * so quiet verses still move.
+     * so quiet verses still move. The 98th percentile lands at [HEADROOM] of
+     * the meter's height, not the top: the loudest passage still shows peaks,
+     * and the top rows light only on hits louder than it (up to 1.5 times).
      */
     internal fun levels(rms: DoubleArray): ByteArray {
         if (rms.isEmpty()) return ByteArray(0)
         val sorted = rms.sorted()
         val ref = sorted[((sorted.size - 1) * 0.98).toInt()].coerceAtLeast(1.0)
-        return ByteArray(rms.size) { i -> ((rms[i] / ref).coerceIn(0.0, 1.0).pow(0.7) * 255).toInt().toByte() }
+        return ByteArray(rms.size) { i -> (level(rms[i] / ref) * 255).toInt().toByte() }
     }
+
+    const val HEADROOM = 0.78
+
+    /** [x] is loudness against the 98th percentile; returns 0 to 1. */
+    internal fun level(x: Double): Double =
+        if (x <= 1.0) HEADROOM * x.coerceAtLeast(0.0).pow(0.7) else HEADROOM + (1 - HEADROOM) * ((x - 1) / 0.5).coerceAtMost(1.0)
 }
