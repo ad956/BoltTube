@@ -1,0 +1,43 @@
+# Build output
+/build/
+/coverage/
+**/doc/api/
+app.*.symbols
+app.*.map.json
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+
+# Android
+local.properties
+key.properties
+*.jks
+*.keystore
+.gradle/
+.cxx/
+.kotlin/
+captures/
+
+# IDE
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# Misc
+*.class
+*.log
+*.pyc
+*.swp
+*.tmp
+.DS_Store
+.history
+/shots/
+/scratch/

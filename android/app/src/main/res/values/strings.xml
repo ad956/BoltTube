@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BoltTube</string>
+    <string name="channel_downloads">Downloads</string>
+    <string name="preparing">Preparing…</string>
+    <string name="saved_to">Saved to %1$s</string>
+    <string name="couldnt_save">Couldn\'t save: %1$s</string>
+    <string name="fail_bot">YouTube wants a bot check</string>
+    <string name="fail_drm">video is copy-protected</string>
+    <string name="fail_private">video is private or removed</string>
+    <string name="fail_login">Instagram needs a sign-in</string>
+    <string name="fail_site">the site changed, update in Settings</string>
+    <string name="fail_unsupported">site not supported</string>
+    <string name="fail_space">no space left</string>
+    <string name="fail_network">no connection</string>
+    <string name="fail_unknown">tap to see why</string>
+    <string name="time_left">%1$s\u00A0left</string>
+    <string name="finishing">Finishing</string>
+    <string name="converting">Converting · %1$d%%</string>
+    <string name="saving_file">Saving</string>
+    <string name="downloads_running">Saving %1$d downloads</string>
+    <string name="update_busy">Update after your downloads finish</string>
+    <string name="paused_at">Paused at %1$d%%</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_open">Open</string>
+    <string name="share_files">Share</string>
+    <string name="widget_name">Saving now</string>
+    <string name="widget_paste">Paste link</string>
+    <string name="widget_idle">Nothing saving</string>
+    <string name="widget_empty">Copy a video link, then paste it here</string>
+    <string name="widget_last">Last saved</string>
+</resources>
