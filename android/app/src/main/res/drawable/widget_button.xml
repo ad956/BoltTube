@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paste link: an outlined secondary button, so it never outranks the download. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#17171A" />
+    <corners android:radius="12dp" />
+    <stroke android:width="1dp" android:color="#64626E" />
+</shape>
