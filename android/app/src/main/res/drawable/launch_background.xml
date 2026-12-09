@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Before Android 12: black with the dim bolt at the size Android 12+ draws
+     its splash icon (the 108-unit layer at 240 dp), so the Flutter splash
+     takes over from the same frame. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@android:color/black" />
+    <item
+        android:width="240dp"
+        android:height="240dp"
+        android:gravity="center"
+        android:drawable="@drawable/ic_splash_dim" />
+</layer-list>

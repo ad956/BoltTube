@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system splash icon on Android 12+: the bolt at 40 %, so the Flutter
+     splash takes over from the same dim frame it starts on. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_splash_dim" />
+</adaptive-icon>
