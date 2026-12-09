@@ -395,6 +395,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
       record: r,
       onShare: gone ? null : () => widget.state.engine.shareFiles([r.mediaUri!]),
       extra: _full ? turn : null,
+      overPicture: true,
+    );
+    // Upright full screen with black bands of 72 dp or more (a Short): the
+    // bar and the controls get bands of their own and the picture fits
+    // between them, so nothing sits on the picture. Otherwise they ride over
+    // it on scrims.
+    final pad = MediaQuery.paddingOf(context);
+    final banded = !landscape && size.height - size.width / ratio >= 72;
+    final barH = _TopBar.height + pad.top, controlsH = _Controls.bandHeight + pad.bottom;
+    final inBand = _Controls(
+      controller: c,
+      speed: _speed,
+      colour: _hue,
+      audio: false,
+      full: true,
+      banded: true,
+      onToggle: _toggle,
+      onSpeed: _cycleSpeed,
+      onSeek: _seek,
+      onSkip: _skip,
+      onEnd: _toggleFull,
+      ready: ready,
+      known: Duration(seconds: r.durationSec ?? 0),
     );
     return PopScope(
       // Back leaves full screen first, then the player.
@@ -410,7 +433,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Center(child: picture),
+              Padding(
+                padding: banded ? EdgeInsets.only(top: barH, bottom: controlsH) : EdgeInsets.zero,
+                child: Center(child: picture),
+              ),
               Positioned(
                 left: 0,
                 right: 0,
@@ -425,7 +451,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   child: _Fade(
                     shown: shown,
                     slide: true,
-                    child: controls,
+                    child: banded ? inBand : controls,
                   ),
                 ),
             ],
@@ -579,9 +605,16 @@ class _Fade extends StatelessWidget {
 
 /// Back, the title with its quality and size in mono, and share.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.record, required this.onShare, this.bare = false, this.extra});
+  const _TopBar({required this.record, required this.onShare, this.bare = false, this.extra, this.overPicture = false});
+
+  /// The bar's height under the status bar, without the scrim's tail.
+  static const height = 72.0;
 
   final DownloadRecord record;
+
+  /// Full screen: the bar may sit on the picture, so it carries a 60 % scrim
+  /// about 88 dp deep and its mono line is 80 % white.
+  final bool overPicture;
 
   /// A control before share, such as full screen's turn button.
   final Widget? extra;
@@ -598,13 +631,18 @@ class _TopBar extends StatelessWidget {
     final audio = r.kind == MediaKind.audio;
     final quality = audio ? r.fileFormat : r.qualityLabel;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xCC000000), Color(0x00000000)]),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: overPicture ? const [Color(0x99000000), Color(0x99000000), Color(0x00000000)] : const [Color(0xCC000000), Color(0xCC000000), Color(0x00000000)],
+          stops: const [0, 0.55, 1],
+        ),
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(4, 6, 4, 18),
+          padding: EdgeInsets.fromLTRB(4, 6, 4, overPicture ? 34 : 18),
           child: Row(
             children: [
               IconButton(
@@ -646,7 +684,7 @@ class _TopBar extends StatelessWidget {
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Txt.dataSmall.copyWith(color: Tone.text2),
+                        style: Txt.dataSmall.copyWith(color: overPicture ? _onPicture : Tone.text2),
                       ),
                     ],
                   ),
@@ -704,7 +742,8 @@ class _TurnButton extends StatelessWidget {
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: Tone.control)),
+        // A solid fill, so a title burnt into the picture never shows through.
+        decoration: BoxDecoration(color: Tone.surface1, borderRadius: BorderRadius.circular(10), border: Border.all(color: Tone.control)),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -784,7 +823,17 @@ class _Controls extends StatelessWidget {
     required this.onEnd,
     this.ready = true,
     this.known = Duration.zero,
+    this.banded = false,
   });
+
+  /// Full screen in a black band of their own under the picture: no scrim.
+  final bool banded;
+
+  /// The controls' height in their own band (padding, seek, times, buttons).
+  static const bandHeight = 152.0;
+
+  /// Over the picture: full screen, not in a band.
+  bool get _over => full && !banded;
 
   /// False while the file opens: play shows off-white at 40 %.
   final bool ready;
@@ -821,20 +870,26 @@ class _Controls extends StatelessWidget {
     final playing = v?.isPlaying ?? false;
     final max = total.inMilliseconds.toDouble();
     final speedText = '${speed == speed.roundToDouble() ? speed.toInt() : speed}×';
+    final over = _over;
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xE6000000)]),
+      // Over the picture: a scrim that reaches 70 % black by the seek row and
+      // holds under it, so times and unlit dots read on a bright frame.
+      decoration: BoxDecoration(
+        gradient: over
+            ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xB3000000), Color(0xCC000000)], stops: [0, 0.22, 1])
+            : const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xE6000000)]),
       ),
       child: Padding(
         // Over the picture (full screen) the controls need room for their fade;
-        // upright they sit close under the details, so no band opens above the seek bar.
-        padding: EdgeInsets.fromLTRB(12, full ? 36 : 8, 12, 18 + MediaQuery.paddingOf(context).bottom),
+        // upright and in a band they sit close, so no gap opens above the seek bar.
+        padding: EdgeInsets.fromLTRB(12, over ? 36 : 8, 12, 18 + MediaQuery.paddingOf(context).bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: _DotSeek(
+                off: over ? _unplayedOnPicture : _unplayed,
                 value: max <= 0 ? 0 : pos.inMilliseconds / max,
                 onSeek: max <= 0 ? null : (f) => onSeek(Duration(milliseconds: (f * max).round())),
               ),
@@ -846,7 +901,7 @@ class _Controls extends StatelessWidget {
                 children: [
                   Text(formatDuration(pos.inSeconds).isEmpty ? '0:00' : formatDuration(pos.inSeconds), style: Txt.dataSmall.copyWith(color: Tone.text)),
                   const Spacer(),
-                  Text('-${formatDuration((total - pos).inSeconds)}', style: Txt.dataSmall.copyWith(color: Tone.text2)),
+                  Text('-${formatDuration((total - pos).inSeconds)}', style: Txt.dataSmall.copyWith(color: full ? _onPicture : Tone.text2)),
                 ],
               ),
             ),
@@ -917,12 +972,17 @@ class _Controls extends StatelessWidget {
 /// saving, so playback never takes the saving colours.
 const _played = Color(0xFFEDEDED), _unplayed = Color(0xFF2A2A2A);
 
+/// On a picture: unlit dots as 35 % white so they never sink into the frame,
+/// and secondary text as 80 % white.
+const _unplayedOnPicture = Color(0x59FFFFFF), _onPicture = Color(0xCCFFFFFF);
+
 /// The seek bar as Home's dot bar, neutral, with a round white thumb. Tap or
 /// drag anywhere along it to seek.
 class _DotSeek extends StatelessWidget {
-  const _DotSeek({required this.value, required this.onSeek});
+  const _DotSeek({required this.value, required this.onSeek, this.off = _unplayed});
 
   final double value;
+  final Color off;
   final ValueChanged<double>? onSeek;
 
   // A fixed 28 dp height, so the upright layout can measure it.
@@ -952,7 +1012,7 @@ class _DotSeek extends StatelessWidget {
               child: Stack(
                 alignment: Alignment.centerLeft,
                 children: [
-                  MatrixProgress(value: v, rows: 2, height: 9, colors: const [_played, _played], off: _unplayed),
+                  MatrixProgress(value: v, rows: 2, height: 9, colors: const [_played, _played], off: off),
                   // The head: one large off-white cell centred on the last lit column.
                   Positioned(
                     left: (cell * (max(lit, 1) - 0.5) - 6.5).clamp(0.0, w - 13),
@@ -1299,6 +1359,9 @@ class _MeterPainter extends CustomPainter {
   final _DotMeterState s;
 
   static final _litPaint = Paint()..color = _played;
+
+  /// 70 % of [_played] on black.
+  static const _coming = Color(0xFFA6A6A6);
   static final _dotPaint = Paint();
   static final _offPaint = Paint()..color = _unplayed;
   static final _path = Path();
@@ -1333,27 +1396,33 @@ class _MeterPainter extends CustomPainter {
     }
     canvas.drawPicture(_grid!);
 
-    _path.reset();
-    for (var x = 0; x < cols; x++) {
-      final v = s.levels[x].clamp(0.0, 1.0) * rows;
-      final full = v.floor();
-      for (var i = 0; i < full; i++) {
-        _path.addRRect(cell(x, rows - 1 - i));
+    // Columns right of the playhead are still to come: lit at 70 %, so
+    // "just played -> coming" reads across the meter.
+    for (final coming in const [false, true]) {
+      _path.reset();
+      final lit = coming ? _coming : _played;
+      for (var x = coming ? _DotMeterState._head + 1 : 0; x < (coming ? cols : _DotMeterState._head + 1); x++) {
+        final v = s.levels[x].clamp(0.0, 1.0) * rows;
+        final full = v.floor();
+        for (var i = 0; i < full; i++) {
+          _path.addRRect(cell(x, rows - 1 - i));
+        }
+        // The next dot up lights in part, so a rising bar glides between rows.
+        final part = v - full;
+        if (full < rows && part > 0.02) {
+          _dotPaint.color = Color.lerp(_unplayed, lit, part)!;
+          canvas.drawRRect(cell(x, rows - 1 - full), _dotPaint);
+        }
+        // The held peak: a dimmer dot that waits, then falls.
+        final peak = (s.peaks[x].clamp(0.0, 1.0) * rows).floor();
+        if (peak > full && peak < rows) {
+          _dotPaint.color = Color.lerp(_unplayed, lit, 0.55)!;
+          canvas.drawRRect(cell(x, rows - 1 - peak), _dotPaint);
+        }
       }
-      // The next dot up lights in part, so a rising bar glides between rows.
-      final part = v - full;
-      if (full < rows && part > 0.02) {
-        _dotPaint.color = Color.lerp(_unplayed, _played, part)!;
-        canvas.drawRRect(cell(x, rows - 1 - full), _dotPaint);
-      }
-      // The held peak: a dimmer dot that waits, then falls.
-      final peak = (s.peaks[x].clamp(0.0, 1.0) * rows).floor();
-      if (peak > full && peak < rows) {
-        _dotPaint.color = Color.lerp(_unplayed, _played, 0.55)!;
-        canvas.drawRRect(cell(x, rows - 1 - peak), _dotPaint);
-      }
+      _litPaint.color = lit;
+      canvas.drawPath(_path, _litPaint);
     }
-    canvas.drawPath(_path, _litPaint);
   }
 
   @override
