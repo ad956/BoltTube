@@ -52,7 +52,7 @@ String? _thumb(String name) {
   return f.existsSync() ? f.absolute.path : null;
 }
 
-DownloadRecord _saved(String id, String title, {MediaKind kind = MediaKind.video, int? w, int? h, String thumb = 'tos_max', int secs = 734, String ext = 'mp4', String quality = '720p', String site = 'vimeo'}) =>
+DownloadRecord _saved(String id, String title, {MediaKind kind = MediaKind.video, int? w, int? h, String thumb = 'tos_max', int secs = 734, String ext = 'mp4', String quality = '720p', String site = 'vimeo', int mb = 365}) =>
     DownloadRecord(
       id: id,
       url: 'https://vimeo.com/$id',
@@ -67,7 +67,7 @@ DownloadRecord _saved(String id, String title, {MediaKind kind = MediaKind.video
       durationSec: secs,
       state: JobState.done,
       percent: 100,
-      sizeBytes: 365 * _mb,
+      sizeBytes: mb * _mb,
       mediaUri: 'content://media/external/$id',
       fileName: '$title.$ext',
       folder: kind == MediaKind.audio ? 'Music/BoltTube' : 'Movies/BoltTube',
@@ -75,19 +75,25 @@ DownloadRecord _saved(String id, String title, {MediaKind kind = MediaKind.video
       height: h,
     )..thumbPath = _thumb(thumb);
 
-/// A song-shaped loudness: a verse, a louder chorus with a beat, a quiet break.
+/// A song-shaped loudness: a verse, a louder chorus with a beat and a hit
+/// every two seconds, a quiet break. Scaled as Envelope.levels does on the
+/// phone: the 98th percentile at 78 % of the height, hits above it.
 Uint8List _envelope(int seconds) {
   final r = Random(7);
-  return Uint8List.fromList([
+  final raw = [
     for (var i = 0; i < seconds * loudnessRate; i++)
       () {
         final s = i / loudnessRate;
         final section = (s % 60) < 25 ? 0.45 : ((s % 60) < 50 ? 0.8 : 0.25);
         final beat = exp(-((s * 2) % 1) * 6);
-        final v = section * (0.55 + 0.45 * beat) + r.nextDouble() * 0.12;
-        return (v.clamp(0.0, 1.0) * 255).round();
+        final hit = section > 0.5 && (s % 2) < 0.08 ? 0.45 : 0.0;
+        return section * (0.55 + 0.45 * beat + hit) + r.nextDouble() * 0.12;
       }(),
-  ]);
+  ];
+  final sorted = [...raw]..sort();
+  final ref = sorted[((sorted.length - 1) * 0.98).toInt()];
+  double level(double x) => x <= 1 ? 0.78 * pow(max(0.0, x), 0.7) : 0.78 + 0.22 * min(1.0, (x - 1) / 0.5);
+  return Uint8List.fromList([for (final v in raw) (level(v / ref) * 255).toInt()]);
 }
 
 VideoPlayerController _controller(DownloadRecord r, {bool playing = false, double at = 0.12, Size? size}) {
@@ -156,8 +162,9 @@ void main() {
 
   const phone = Size(360, 800), wide = Size(800, 360);
   final wideVideo = _saved('tos', 'Tears of Steel', w: 1280, h: 720);
-  final tallVideo = _saved('charge', 'Charge, teaser (Short)', w: 720, h: 1280, thumb: 'agent', secs: 41, quality: '720p');
-  final song = _saved('theme', 'Sintel, main theme', kind: MediaKind.audio, thumb: 'spring', secs: 192, ext: 'mp4', quality: 'M4A · Original quality', site: 'soundcloud');
+  // About 20 MB: 0:41 at 720p.
+  final tallVideo = _saved('charge', 'Charge, teaser (Short)', w: 720, h: 1280, thumb: 'agent', secs: 41, quality: '720p', mb: 20);
+  final song = _saved('theme', 'Sintel, main theme', kind: MediaKind.audio, thumb: 'sintel_max', secs: 192, ext: 'mp4', quality: 'M4A · Original quality', site: 'soundcloud', mb: 6);
 
   Future<AppState> state([FakeEngineApi? api]) => fakeState(api: api ?? (FakeEngineApi()..envelope = _envelope(192)), records: [wideVideo, tallVideo, song]);
 
