@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -132,11 +134,10 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: (v) => state.updateSettings((s) => s.wifiOnly = v),
                 ),
                 _Row(
-                  icon: Icons.view_stream_outlined,
+                  glyph: Glyph.lanes,
                   title: 'At the same time',
                   detail: 'Fewer is gentler on older phones',
-                  trailing: _Value('${st.parallel}', colour: Tone.text),
-                  onTap: () => choose<int>('At the same time', Tone.text, st.parallel, const {1: '1 download', 2: '2 downloads', 3: '3 downloads'}, state.setParallel),
+                  below: _Slots(value: st.parallel, onChanged: (n) => unawaited(state.setParallel(n))),
                 ),
                 _Row(
                   icon: Icons.vibration_rounded,
@@ -428,10 +429,54 @@ class _Value extends StatelessWidget {
   Widget build(BuildContext context) => Text(text, style: Txt.data.copyWith(color: colour, fontWeight: FontWeight.w500));
 }
 
+/// How many downloads run at once, 1 to 3, picked in place: the chosen
+/// number is filled white, the others sit on a lifted surface.
+class _Slots extends StatelessWidget {
+  const _Slots({required this.value, required this.onChanged});
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final n in const [1, 2, 3]) ...[
+        if (n > 1) const SizedBox(width: 6),
+        Expanded(
+          child: Semantics(
+            button: true,
+            selected: n == value,
+            label: n == 1 ? '1 download at a time' : '$n downloads at a time',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: n == value ? null : () => onChanged(n),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: n == value ? Tone.text : Tone.surface3, borderRadius: BorderRadius.circular(Corner.field - 3)),
+                child: Text(
+                  '$n',
+                  style: Txt.data.copyWith(color: n == value ? Tone.page : Tone.text2, fontWeight: n == value ? FontWeight.w600 : FontWeight.w500),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
 /// One settings row: a lead tile, a title with an optional detail, and a
 /// switch, a value or a chevron.
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.glyph, this.icon, this.colour, this.detail, this.mono, this.value, this.onChanged, this.trailing, this.onTap, this.action = false});
+  const _Row({required this.title, this.glyph, this.icon, this.colour, this.detail, this.mono, this.value, this.onChanged, this.trailing, this.onTap, this.action = false, this.below});
+
+  /// A control under the title, set in place on the row (no page opens).
+  final Widget? below;
 
   final Glyph? glyph;
   final IconData? icon;
@@ -467,6 +512,7 @@ class _Row extends StatelessWidget {
                 Text(title, style: Txt.rowTitle.copyWith(color: enabled ? Tone.text : Tone.text3)),
                 if (detail != null) ...[const SizedBox(height: 2), Text(detail!, style: Txt.caption)],
                 if (mono != null) ...[const SizedBox(height: 3), Text(mono!, style: Txt.dataSmall)],
+                if (below != null) ...[const SizedBox(height: 12), below!],
               ],
             ),
           ),
