@@ -399,15 +399,23 @@ class AppState extends ChangeNotifier {
   }
 
   /// Reads each link once, in order: a playlist gives its entries, a video
-  /// itself. Links that fail are returned apart, with why. [onRead] counts up.
-  Future<(List<PlaylistEntry>, List<(String, EngineError)>)> readLinks(List<String> urls, {void Function(int done)? onRead}) async {
+  /// itself. Links that fail are returned apart, with why. [onRead] counts up;
+  /// [onLink] gives each link's own result as soon as it is read.
+  Future<(List<PlaylistEntry>, List<(String, EngineError)>)> readLinks(
+    List<String> urls, {
+    void Function(int done)? onRead,
+    void Function(int index, List<PlaylistEntry> entries, EngineError? error)? onLink,
+  }) async {
     final found = <PlaylistEntry>[];
     final failed = <(String, EngineError)>[];
     for (final (i, url) in urls.indexed) {
       try {
-        found.addAll(await engine.readLink(url));
+        final entries = await engine.readLink(url);
+        found.addAll(entries);
+        onLink?.call(i, entries, null);
       } on EngineError catch (e) {
         failed.add((url, e));
+        onLink?.call(i, const [], e);
       }
       onRead?.call(i + 1);
     }

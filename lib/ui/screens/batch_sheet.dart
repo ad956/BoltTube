@@ -13,7 +13,6 @@ import '../dot_art.dart';
 import '../fx.dart';
 import '../glyphs.dart';
 import '../kit.dart';
-import '../matrix.dart';
 import '../widgets.dart';
 import 'convert_sheet.dart' show RadioDot;
 import 'sheet.dart';
@@ -51,6 +50,7 @@ class _BatchSheetState extends State<BatchSheet> {
   List<(String, EngineError)> _failed = const [];
   final _off = <int>{};
   int _read = 0;
+  final _links = <int, (List<PlaylistEntry>, EngineError?)>{};
   MediaKind _kind = MediaKind.video;
   late final _options = batchOptions();
   late QualityOption _choice;
@@ -82,9 +82,15 @@ class _BatchSheetState extends State<BatchSheet> {
   }
 
   Future<void> _load() async {
-    final (found, failed) = await s.readLinks(widget.urls, onRead: (n) {
-      if (mounted) setState(() => _read = n);
-    });
+    final (found, failed) = await s.readLinks(
+      widget.urls,
+      onRead: (n) {
+        if (mounted) setState(() => _read = n);
+      },
+      onLink: (i, entries, error) {
+        if (mounted) setState(() => _links[i] = (entries, error));
+      },
+    );
     if (!mounted) return;
     setState(() {
       _entries = found;
@@ -132,7 +138,7 @@ class _BatchSheetState extends State<BatchSheet> {
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 180),
         child: entries == null
-            ? _Reading(key: const ValueKey('reading'), done: _read, total: widget.urls.length, playlist: _onePlaylist)
+            ? _Reading(key: const ValueKey('reading'), done: _read, urls: widget.urls, links: _links, playlist: _onePlaylist)
             : entries.isEmpty
             ? _Nothing(key: const ValueKey('nothing'), failed: _failed)
             : _content(context, entries),
@@ -367,33 +373,110 @@ class _EntryRow extends StatelessWidget {
   }
 }
 
+/// The links as they are read: one row each, filled in as its answer comes.
+/// The sheet is as tall as its rows.
 class _Reading extends StatelessWidget {
-  const _Reading({super.key, required this.done, required this.total, required this.playlist});
+  const _Reading({super.key, required this.done, required this.urls, required this.links, required this.playlist});
 
   final int done;
-  final int total;
+  final List<String> urls;
+  final Map<int, (List<PlaylistEntry>, EngineError?)> links;
   final bool playlist;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.paddingOf(context).bottom),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(playlist ? 'Reading the playlist' : 'Reading ${done < total ? done + 1 : total} of $total links', style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 3),
-        Text(playlist ? 'Listing every video in it' : 'Finding each title and length', style: Txt.caption),
-        const SizedBox(height: 22),
-        // Neutral: reading is not saving yet.
-        const MatrixScan(height: 52, rows: 5, neutral: true),
-        const SizedBox(height: 22),
-        const Skeleton(height: 48, radius: Corner.field),
-        const SizedBox(height: 10),
-        const Skeleton(height: 48, radius: Corner.field),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final total = urls.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + MediaQuery.paddingOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(playlist ? 'Reading the playlist' : 'Reading ${done < total ? done + 1 : total} of $total links', style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 3),
+          Text(playlist ? 'Listing every video in it' : 'Finding each title and length', style: Txt.caption),
+          const SizedBox(height: 16),
+          RowGroup(
+            children: [
+              for (final (i, url) in urls.indexed) _LinkRow(url: url, result: links[i], reading: i == done && links[i] == null),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One pasted link: host and the end of the address while waiting, three
+/// dots while it is read, then its title and length with a white check, or
+/// a pink dot and why it could not be read.
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({required this.url, required this.result, required this.reading});
+
+  final String url;
+  final (List<PlaylistEntry>, EngineError?)? result;
+  final bool reading;
+
+  /// "vimeo.com" and a short tail such as "…/76979871".
+  static (String, String) parts(String url) {
+    final u = Uri.tryParse(url);
+    if (u == null || u.host.isEmpty) return (url, '');
+    final host = u.host.replaceFirst(RegExp(r'^(www|m)\.'), '');
+    var tail = u.path + (u.hasQuery ? '?${u.query}' : '');
+    if (tail.length > 22) tail = '…${tail.substring(tail.length - 21)}';
+    return (host, tail);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (host, tail) = parts(url);
+    final r = result;
+    final entries = r?.$1 ?? const <PlaylistEntry>[];
+    final error = r?.$2;
+    final String title;
+    final String detail;
+    Widget? trailing;
+    if (r == null) {
+      title = host;
+      detail = reading ? joinFacts([tail, 'Reading']) : tail;
+      if (reading) trailing = const DotLoader(colour: Tone.text);
+    } else if (error != null) {
+      title = host;
+      detail = error.message;
+      trailing = Container(width: 6, height: 6, decoration: const BoxDecoration(color: Hue.failed, shape: BoxShape.circle));
+    } else {
+      final one = entries.length == 1;
+      title = one ? entries.first.title : '${entries.length} videos';
+      detail = joinFacts([host, if (one && entries.first.durationSec != null) formatDuration(entries.first.durationSec)]);
+      trailing = const GlyphIcon(Glyph.check, size: 18, color: Tone.text);
+    }
+    final waiting = r == null && !reading;
+    return Opacity(
+      opacity: waiting ? 0.45 : 1,
+      child: SizedBox(
+        height: 56,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.rowTitle),
+                    const SizedBox(height: 2),
+                    Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.dataSmall),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 12), trailing],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Nothing extends StatelessWidget {
