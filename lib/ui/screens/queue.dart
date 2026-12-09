@@ -326,9 +326,8 @@ class _CircleAction extends StatelessWidget {
   final bool strong;
 
   @override
-  // shortcut: the tap area is the 40 dp disc; widen it to 48 dp if rows feel hard to hit.
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
     child: Tooltip(
       message: tooltip,
       child: Material(
@@ -343,9 +342,10 @@ class _CircleAction extends StatelessWidget {
           ),
           child: InkWell(
             onTap: onTap,
-            // 40 dp, under the pass card's 48: a row never out-sizes the hero.
+            // 48 dp, the same disc as the pass card's pause, so every pause in
+            // Queue is one size.
             child: SizedBox.square(
-              dimension: 40,
+              dimension: 48,
               child: Center(child: GlyphIcon(glyph, size: 16, color: strong ? Tone.text : Tone.text2)),
             ),
           ),
