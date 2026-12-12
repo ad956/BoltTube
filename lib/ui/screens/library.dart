@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:math' show max, min;
 
 import 'package:flutter/material.dart';
@@ -37,7 +39,7 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-enum _Filter { all, video, audio }
+enum _Filter { all, video, audio, photos }
 
 /// How the rows are grouped. [ready] also hides files that need converting.
 enum LibraryGroup { date, site, channel, ready }
@@ -49,6 +51,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _selected = <String>{};
 
   AppState get s => widget.state;
+
+  static const _gridKey = 'library.grid';
+
+  /// Big pictures two to a row, or the list; kept between visits.
+  late bool _grid = s.prefs.getBool(_gridKey) ?? false;
+
+  void _setGrid(bool grid) {
+    setState(() => _grid = grid);
+    unawaited(s.prefs.setBool(_gridKey, grid));
+  }
 
   @override
   void dispose() {
@@ -73,6 +85,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   List<DownloadRecord> _visible() => s.saved.where((r) {
     if (_filter == _Filter.video && r.kind != MediaKind.video) return false;
     if (_filter == _Filter.audio && r.kind != MediaKind.audio) return false;
+    if (_filter == _Filter.photos && r.kind != MediaKind.image) return false;
     return _inGroup(r) && _matches(r);
   }).toList();
 
@@ -82,9 +95,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final failed = await s.deleteSaved(items);
     setState(_selected.clear);
     if (failed > 0 && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$failed ${failed == 1 ? 'file' : 'files'} could not be deleted. Try from your gallery.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$failed ${failed == 1 ? 'file' : 'files'} could not be deleted. Try from your gallery.')));
     }
   }
 
@@ -141,7 +154,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   if (all.isNotEmpty || s.checkingFiles) ...[
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      sliver: SliverToBoxAdapter(child: _SearchField(controller: _query, onChanged: () => setState(() {}))),
+                      sliver: SliverToBoxAdapter(
+                        child: _SearchField(controller: _query, onChanged: () => setState(() {})),
+                      ),
                     ),
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -152,6 +167,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             (_Filter.all, all.isEmpty ? 'All' : 'All  ${_count(null)}', null, true),
                             (_Filter.video, all.isEmpty ? 'Video' : 'Video  ${_count(MediaKind.video)}', Glyph.film, true),
                             (_Filter.audio, all.isEmpty ? 'Audio' : 'Audio  ${_count(MediaKind.audio)}', Glyph.music, true),
+                            // Only once there are photos, so the tab never sits empty.
+                            if (all.any((r) => r.kind == MediaKind.image)) (_Filter.photos, 'Photos  ${_count(MediaKind.image)}', null, true),
                           ],
                           value: _filter,
                           tints: const {_Filter.video: Hue.video, _Filter.audio: Hue.audio},
@@ -160,14 +177,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                     ),
                     SliverToBoxAdapter(
-                      child: _GroupChips(value: _by, onChanged: (g) => setState(() => _by = g)),
+                      child: _ViewBar(group: _by, onGroup: (g) => setState(() => _by = g), grid: _grid, onGrid: _setGrid),
                     ),
                     if (_by == LibraryGroup.ready && all.isNotEmpty)
                       const SliverPadding(
                         padding: EdgeInsets.fromLTRB(20, 2, 20, 0),
-                        sliver: SliverToBoxAdapter(
-                          child: Text('Videos WhatsApp and Instagram take as they are, with no converting.', style: Txt.caption),
-                        ),
+                        sliver: SliverToBoxAdapter(child: Text('Videos WhatsApp and Instagram take as they are, with no converting.', style: Txt.caption)),
                       ),
                   ],
                   // Checking that files still exist: a dot line under the filters.
@@ -187,15 +202,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   else if (missing > 0 && _query.text.isEmpty)
                     SliverPadding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      sliver: SliverToBoxAdapter(child: _MissingNote(count: missing, onClear: () => all.where((r) => r.missing).toList().forEach(s.removeRecord))),
+                      sliver: SliverToBoxAdapter(
+                        child: _MissingNote(count: missing, onClear: () => all.where((r) => r.missing).toList().forEach(s.removeRecord)),
+                      ),
                     ),
                   if (all.isEmpty && s.checkingFiles)
-                    SliverList.list(
-                      children: [
-                        const SizedBox(height: 14),
-                        for (var i = 0; i < 12; i++) const _SkeletonRow(),
-                      ],
-                    )
+                    SliverList.list(children: [const SizedBox(height: 14), for (var i = 0; i < 12; i++) const _SkeletonRow()])
                   else if (all.isEmpty)
                     // The same props art and tips as Home's empty state.
                     SliverToBoxAdapter(
@@ -207,11 +219,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             const SizedBox(height: 22),
                             Text('Your library is empty', style: Txt.heading.copyWith(fontSize: 19)),
                             const SizedBox(height: 6),
-                            const Text(
-                              'Everything you save lands here, and in your gallery and music apps too.',
-                              textAlign: TextAlign.center,
-                              style: Txt.body,
-                            ),
+                            const Text('Everything you save lands here, and in your gallery and music apps too.', textAlign: TextAlign.center, style: Txt.body),
                             if (widget.onAdd != null) ...[
                               const SizedBox(height: 20),
                               PrimaryButton(
@@ -244,17 +252,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       ),
                     )
                   else if (visible.isEmpty)
-                    SliverToBoxAdapter(child: _NoMatch(query: _query.text.trim(), filter: _filter, onClear: () => setState(() {
-                      _query.clear();
-                      _filter = _Filter.all;
-                    })))
+                    SliverToBoxAdapter(
+                      child: _NoMatch(
+                        query: _query.text.trim(),
+                        filter: _filter,
+                        onClear: () => setState(() {
+                          _query.clear();
+                          _filter = _Filter.all;
+                        }),
+                      ),
+                    )
                   else
                     ..._grouped(visible, selecting),
                   if (visible.isNotEmpty && !selecting)
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(20, 16, 20, 0),
-                        child: Text('Long-press a row to pick several.', style: Txt.caption),
+                        child: Text('Long-press to pick several.', style: Txt.caption),
                       ),
                     ),
                   // The floating bar's height is the body's bottom padding.
@@ -279,12 +293,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
     String byDate(DownloadRecord r) {
       final t = r.finishedAt ?? r.createdAt;
       final days = today.difference(DateTime(t.year, t.month, t.day)).inDays;
-      return days <= 0 ? 'Today' : days == 1 ? 'Yesterday' : days < 7 ? 'This week' : 'Earlier';
+      return days <= 0
+          ? 'Today'
+          : days == 1
+          ? 'Yesterday'
+          : days < 7
+          ? 'This week'
+          : 'Earlier';
     }
 
     String byPost(DownloadRecord r) {
       final t = postTargets(r);
-      return t.length == 2 ? _fitsBoth : t.contains(PostTarget.whatsapp) ? 'WhatsApp' : 'Instagram';
+      return t.length == 2
+          ? _fitsBoth
+          : t.contains(PostTarget.whatsapp)
+          ? 'WhatsApp'
+          : 'Instagram';
     }
 
     final bucket = switch (_by) {
@@ -313,21 +337,42 @@ class _LibraryScreenState extends State<LibraryScreen> {
               child: Text('Post these to WhatsApp or Instagram as they are', style: Txt.caption),
             ),
           ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          sliver: SliverList.list(
-            children: [
-              for (final r in items)
-                _LibraryRow(
-                  record: r,
-                  selected: selecting ? _selected.contains(r.id) : null,
-                  onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
-                  onLongPress: () => _toggle(r),
-                  onMenu: () => _actions(r),
-                ),
-            ],
+        if (_grid)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+            sliver: SliverGrid.count(
+              crossAxisCount: 2,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 12,
+              childAspectRatio: 0.98,
+              children: [
+                for (final r in items)
+                  _LibraryTile(
+                    record: r,
+                    selected: selecting ? _selected.contains(r.id) : null,
+                    onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
+                    onLongPress: () => _toggle(r),
+                    onMenu: () => _actions(r),
+                  ),
+              ],
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            sliver: SliverList.list(
+              children: [
+                for (final r in items)
+                  _LibraryRow(
+                    record: r,
+                    selected: selecting ? _selected.contains(r.id) : null,
+                    onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
+                    onLongPress: () => _toggle(r),
+                    onMenu: () => _actions(r),
+                  ),
+              ],
+            ),
           ),
-        ),
       ],
     ];
   }
@@ -399,10 +444,7 @@ class _LibraryRow extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(12, large ? 8 : 4, 4, large ? 8 : 4),
             child: Row(
               children: [
-                if (selected != null) ...[
-                  _Check(on: on),
-                  const SizedBox(width: 12),
-                ],
+                if (selected != null) ...[_Check(on: on), const SizedBox(width: 12)],
                 Stack(
                   children: [
                     MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 64, height: 36, radius: 6, dim: r.missing),
@@ -424,15 +466,28 @@ class _LibraryRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(color: r.missing ? Tone.text3 : Tone.text)),
+                      Text(
+                        r.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Txt.rowTitle.copyWith(color: r.missing ? Tone.text3 : Tone.text),
+                      ),
                       const SizedBox(height: 3),
                       if (r.missing)
-                        Text('Missing · tap to remove', maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.dataSmall.copyWith(color: Hue.failed))
+                        Text(
+                          'Missing · tap to remove',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Txt.dataSmall.copyWith(color: Hue.failed),
+                        )
                       else
                         Text.rich(
                           TextSpan(
                             children: [
-                              TextSpan(text: '${_quality(r)}  ', style: TextStyle(color: audio ? Hue.audio : Hue.video)),
+                              TextSpan(
+                                text: '${_quality(r)}  ',
+                                style: TextStyle(color: audio ? Hue.audio : Hue.video),
+                              ),
                               // At large text the site drops off so the line is never cut mid-word.
                               TextSpan(
                                 text: [
@@ -502,7 +557,10 @@ class _SkeletonRow extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.all(Radius.circular(6)),
-          child: ColoredBox(color: Tone.surface2, child: SizedBox(width: 64, height: 36, child: MatrixScan(height: 36, rows: 4, neutral: true))),
+          child: ColoredBox(
+            color: Tone.surface2,
+            child: SizedBox(width: 64, height: 36, child: MatrixScan(height: 36, rows: 4, neutral: true)),
+          ),
         ),
         SizedBox(width: 14),
         Expanded(
@@ -531,11 +589,23 @@ class _SelectionBar extends StatelessWidget {
       height: 40,
       child: Row(
         children: [
-          IconButton(tooltip: 'Done', onPressed: onDone, icon: const GlyphIcon(Glyph.close, size: 18, color: Tone.text)),
+          IconButton(
+            tooltip: 'Done',
+            onPressed: onDone,
+            icon: const GlyphIcon(Glyph.close, size: 18, color: Tone.text),
+          ),
           const SizedBox(width: 4),
           Expanded(child: Text('$count selected', style: Txt.heading.copyWith(fontSize: 17))),
-          IconButton(tooltip: 'Share', onPressed: onShare, icon: const Icon(Icons.ios_share_rounded, size: 19, color: Tone.text)),
-          IconButton(tooltip: 'Delete', onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded, size: 21, color: Hue.failed)),
+          IconButton(
+            tooltip: 'Share',
+            onPressed: onShare,
+            icon: const Icon(Icons.ios_share_rounded, size: 19, color: Tone.text),
+          ),
+          IconButton(
+            tooltip: 'Delete',
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline_rounded, size: 21, color: Hue.failed),
+          ),
         ],
       ),
     ),
@@ -550,7 +620,10 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    OutlineInputBorder edge(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(Corner.field), borderSide: BorderSide(color: c));
+    OutlineInputBorder edge(Color c) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(Corner.field),
+      borderSide: BorderSide(color: c),
+    );
     return SizedBox(
       height: 48,
       child: TextField(
@@ -601,14 +674,13 @@ class _MissingNote extends StatelessWidget {
     ),
     child: Row(
       children: [
-        Container(width: 6, height: 6, decoration: const BoxDecoration(color: Hue.failed, shape: BoxShape.circle)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            count == 1 ? '1 file was deleted outside $appName' : '$count files were deleted outside $appName',
-            style: Txt.label,
-          ),
+        Container(
+          width: 6,
+          height: 6,
+          decoration: const BoxDecoration(color: Hue.failed, shape: BoxShape.circle),
         ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(count == 1 ? '1 file was deleted outside $appName' : '$count files were deleted outside $appName', style: Txt.label)),
         TextButton(
           onPressed: onClear,
           style: TextButton.styleFrom(foregroundColor: Tone.text, minimumSize: const Size(48, 44), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
@@ -679,7 +751,10 @@ class _Totals extends StatelessWidget {
         // with no unlit dots, so the figure is a grid of dots, not an outline.
         DotDigits(value, pixel: MediaQuery.textScalerOf(context).scale(4.2), ghost: false),
         const SizedBox(width: 5),
-        Padding(padding: const EdgeInsets.only(bottom: 1), child: Text(unit, style: Txt.tag.copyWith(color: Tone.text2))),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 1),
+          child: Text(unit, style: Txt.tag.copyWith(color: Tone.text2)),
+        ),
       ],
     );
     // One slim strip, so the list still shows eight rows.
@@ -742,86 +817,225 @@ class _TotalsPlaceholder extends StatelessWidget {
   }
 }
 
-/// "GROUP  Date  Site  Channel  Ready to post": flat chips, the picked one
-/// filled. They scroll sideways when large text makes them wider than the screen.
-class _GroupChips extends StatelessWidget {
-  const _GroupChips({required this.value, required this.onChanged});
+/// "Group by Date" as one button that opens the choices, so nothing is cut
+/// off at the edge, and the list or grid switch beside it.
+class _ViewBar extends StatelessWidget {
+  const _ViewBar({required this.group, required this.onGroup, required this.grid, required this.onGrid});
 
-  final LibraryGroup value;
-  final ValueChanged<LibraryGroup> onChanged;
+  final LibraryGroup group;
+  final ValueChanged<LibraryGroup> onGroup;
+  final bool grid;
+  final ValueChanged<bool> onGrid;
 
-  static const _labels = {
-    LibraryGroup.date: 'Date',
-    LibraryGroup.site: 'Site',
-    LibraryGroup.channel: 'Channel',
-    LibraryGroup.ready: 'Ready to post',
-  };
+  static const _labels = {LibraryGroup.date: 'Date', LibraryGroup.site: 'Site', LibraryGroup.channel: 'Channel', LibraryGroup.ready: 'Ready to post'};
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 6, 0, 2),
+    padding: const EdgeInsets.fromLTRB(12, 6, 10, 0),
     child: Row(
       children: [
-        // The label stays put; only the chips scroll, so nothing is cut mid-word.
-        Padding(padding: const EdgeInsets.only(right: 10), child: Text('GROUP', style: Txt.tag.copyWith(color: Tone.text3))),
-        Expanded(
-          // A 32 dp fade at the right edge, so a chip that runs off reads as
-          // "more this way", not as a word cut in half. It drops to about 60 %
-          // black within its first 8 dp, then eases out to the edge.
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) {
-              double at(double dp) => ((bounds.width - dp) / bounds.width).clamp(0.0, 1.0);
-              return LinearGradient(
-                colors: const [Colors.white, Colors.white, Color(0x66FFFFFF), Color(0x00FFFFFF)],
-                stops: [0, at(32), at(24), 1],
-              ).createShader(bounds);
-            },
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.only(right: 32),
-              child: Row(children: _chips()),
+        PopupMenuButton<LibraryGroup>(
+          key: const ValueKey('group-menu'),
+          tooltip: 'Group by',
+          initialValue: group,
+          color: Tone.surface2,
+          position: PopupMenuPosition.under,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Corner.field),
+            side: const BorderSide(color: Tone.hairline),
+          ),
+          onSelected: onGroup,
+          itemBuilder: (_) => [
+            for (final MapEntry(key: g, value: label) in _labels.entries)
+              PopupMenuItem(
+                value: g,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: Txt.body.copyWith(color: Tone.text, fontWeight: g == group ? FontWeight.w600 : FontWeight.w400),
+                      ),
+                    ),
+                    if (g == group) const GlyphIcon(Glyph.check, size: 14, color: Tone.text),
+                  ],
+                ),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Group by ', style: Txt.label.copyWith(color: Tone.text3)),
+                Text(
+                  _labels[group]!,
+                  style: Txt.label.copyWith(color: Tone.text, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 2),
+                const Icon(Icons.expand_more_rounded, size: 18, color: Tone.text2),
+              ],
             ),
           ),
         ),
+        const Spacer(),
+        _ViewToggle(icon: Icons.view_agenda_outlined, label: 'Show as a list', on: !grid, onTap: () => onGrid(false)),
+        _ViewToggle(icon: Icons.grid_view_rounded, label: 'Show as a grid', on: grid, onTap: () => onGrid(true)),
       ],
     ),
   );
+}
 
-  List<Widget> _chips() => [
-        for (final MapEntry(key: g, value: label) in _labels.entries)
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: Semantics(
-              button: true,
-              selected: g == value,
-              label: 'Group by $label',
-              excludeSemantics: true,
-              child: InkWell(
-                onTap: () => onChanged(g),
-                borderRadius: BorderRadius.circular(10),
-                // 44 dp tall to tap, 34 dp to see.
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    constraints: const BoxConstraints(minHeight: 34),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: g == value ? Tone.surface3 : Tone.page,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: g == value ? Tone.text2 : Tone.control),
+class _ViewToggle extends StatelessWidget {
+  const _ViewToggle({required this.icon, required this.label, required this.on, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    selected: on,
+    child: IconButton(
+      tooltip: label,
+      onPressed: onTap,
+      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      icon: Icon(icon, size: 20, color: on ? Tone.text : Tone.text3),
+    ),
+  );
+}
+
+/// One saved file in the grid: a big picture with its length, then the title
+/// and one mono line, with the menu beside them.
+class _LibraryTile extends StatelessWidget {
+  const _LibraryTile({required this.record, required this.onTap, required this.onLongPress, required this.onMenu, this.selected});
+
+  final DownloadRecord record;
+  final bool? selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = record;
+    final audio = r.kind == MediaKind.audio;
+    final length = formatDuration(r.durationSec);
+    final on = selected ?? false;
+    return Semantics(
+      selected: on,
+      child: GestureDetector(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 10,
+              child: LayoutBuilder(
+                builder: (context, box) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MediaThumb(
+                      seed: r.title,
+                      kind: r.kind,
+                      path: r.thumbPath,
+                      url: r.thumbUrl,
+                      width: box.maxWidth,
+                      height: box.maxHeight,
+                      radius: Corner.thumb + 2,
+                      dim: r.missing,
                     ),
-                    child: Text(
-                      label,
-                      style: Txt.label.copyWith(color: g == value ? Tone.text : Tone.text2, fontWeight: g == value ? FontWeight.w600 : FontWeight.w500),
-                    ),
-                  ),
+                    if (length.isNotEmpty && !r.missing)
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(4)),
+                          child: Text(length, style: Txt.dataSmall.copyWith(fontSize: 10, color: Tone.text)),
+                        ),
+                      ),
+                    if (selected != null)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: on ? Tone.primary : const Color(0x99000000),
+                            border: Border.all(color: on ? Tone.primary : Tone.text2, width: 1.5),
+                          ),
+                          child: on ? const Center(child: GlyphIcon(Glyph.check, size: 13, color: Tone.onPrimary, stroke: 2.4)) : null,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-          ),
-      ];
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        r.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Txt.label.copyWith(color: r.missing ? Tone.text3 : Tone.text, height: 1.25),
+                      ),
+                      const SizedBox(height: 3),
+                      if (r.missing)
+                        Text(
+                          'Missing · tap to remove',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Txt.dataSmall.copyWith(color: Hue.failed),
+                        )
+                      else
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(
+                                text: '${_quality(r)}  ',
+                                style: TextStyle(color: audio ? Hue.audio : Hue.video),
+                              ),
+                              TextSpan(text: formatBytes(r.sizeBytes)),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Txt.dataSmall,
+                        ),
+                    ],
+                  ),
+                ),
+                if (selected == null)
+                  SizedBox(
+                    width: 28,
+                    height: 32,
+                    child: IconButton(
+                      tooltip: 'More for ${r.title}',
+                      onPressed: onMenu,
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.more_vert_rounded, size: 18, color: Tone.text2),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Ready to post with nothing ready: what the apps take, and Convert.
@@ -865,7 +1079,9 @@ class _Tip extends StatelessWidget {
         width: 36,
         height: 36,
         decoration: BoxDecoration(color: Tone.well, borderRadius: BorderRadius.circular(10)),
-        child: Center(child: icon != null ? Icon(icon, size: 18, color: colour) : GlyphIcon(glyph!, size: 17, color: colour, stroke: 1.9)),
+        child: Center(
+          child: icon != null ? Icon(icon, size: 18, color: colour) : GlyphIcon(glyph!, size: 17, color: colour, stroke: 1.9),
+        ),
       ),
       const SizedBox(width: 12),
       Expanded(child: Text(text, style: Txt.label)),
@@ -898,12 +1114,20 @@ class _RowMenu extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+                    Text(
+                      r.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600),
+                    ),
                     const SizedBox(height: 4),
                     Text.rich(
                       TextSpan(
                         children: [
-                          TextSpan(text: '${_quality(r)}  ', style: TextStyle(color: r.kind == MediaKind.audio ? Hue.audio : Hue.video)),
+                          TextSpan(
+                            text: '${_quality(r)}  ',
+                            style: TextStyle(color: r.kind == MediaKind.audio ? Hue.audio : Hue.video),
+                          ),
                           TextSpan(text: '${formatBytes(r.sizeBytes)} · ${siteLabel(r.site)}'),
                         ],
                       ),
@@ -982,7 +1206,10 @@ class _MenuTile extends StatelessWidget {
                 children: [
                   if (glyph != null) GlyphIcon(glyph!, size: 20, color: fg, stroke: 2) else Icon(icon, size: 21, color: fg),
                   const SizedBox(height: 7),
-                  Text(label, style: Txt.label.copyWith(color: strong ? Tone.onPrimary : (on ? Tone.text : Tone.text3), fontWeight: FontWeight.w600)),
+                  Text(
+                    label,
+                    style: Txt.label.copyWith(color: strong ? Tone.onPrimary : (on ? Tone.text : Tone.text3), fontWeight: FontWeight.w600),
+                  ),
                 ],
               ),
             ),
@@ -1036,7 +1263,9 @@ class _DeleteConfirm extends StatelessWidget {
         const SizedBox(height: 20),
         Row(
           children: [
-            Expanded(child: SecondaryButton(label: 'Keep', onTap: () => Navigator.pop(context, false))),
+            Expanded(
+              child: SecondaryButton(label: 'Keep', onTap: () => Navigator.pop(context, false)),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Material(
@@ -1045,7 +1274,12 @@ class _DeleteConfirm extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () => Navigator.pop(context, true),
-                  child: SizedBox(height: 48, child: Center(child: Text('Delete', style: Txt.button.copyWith(color: Tone.onPrimary)))),
+                  child: SizedBox(
+                    height: 48,
+                    child: Center(
+                      child: Text('Delete', style: Txt.button.copyWith(color: Tone.onPrimary)),
+                    ),
+                  ),
                 ),
               ),
             ),

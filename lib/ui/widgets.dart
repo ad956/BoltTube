@@ -294,12 +294,14 @@ class MediaThumb extends StatelessWidget {
     final placeholder = ColoredBox(
       color: Tone.well,
       child: Center(
-        child: GlyphIcon(
-          kind == MediaKind.audio ? Glyph.music : Glyph.film,
-          size: (width < height ? width : height) * 0.55,
-          color: hue,
-          stroke: 1.8,
-        ),
+        child: kind == MediaKind.image
+            ? Icon(Icons.image_outlined, size: (width < height ? width : height) * 0.55, color: hue)
+            : GlyphIcon(
+                kind == MediaKind.audio ? Glyph.music : Glyph.film,
+                size: (width < height ? width : height) * 0.55,
+                color: hue,
+                stroke: 1.8,
+              ),
       ),
     );
     // While a thumbnail loads, a dot field is scanned in its place.
