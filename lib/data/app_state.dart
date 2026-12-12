@@ -28,6 +28,8 @@ class AppState extends ChangeNotifier {
   /// and write over it, so the card also drops its rows here and the app
   /// adopts them (see [adoptShared]).
   static const inboxKey = 'shared_inbox';
+  static const takenKey = 'shared_inbox_taken';
+  static const inboxCap = 60;
 
   final Engine engine;
   final SharedPreferences prefs;
@@ -188,18 +190,30 @@ class AppState extends ChangeNotifier {
   bool _takeInbox() {
     final inbox = prefs.getStringList(inboxKey);
     if (inbox == null || inbox.isEmpty) return false;
+    // Only the share card writes the inbox, and only this copy writes what it
+    // took. Clearing the inbox here lost any row the card added between the read
+    // and the clear, so its file saved but never showed in the Library.
+    final taken = {...?prefs.getStringList(takenKey)};
+    final ids = <String>[];
     var added = false;
     for (final raw in inbox) {
       final r = DownloadRecord.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      ids.add(r.id);
+      if (taken.contains(r.id)) continue;
       if (_find(r.id) == null) {
         records.insert(0, r);
         added = true;
       }
     }
-    // shortcut: a row the card adds between this read and the remove waits for
-    // the app's next start in [_recordsKey]; a lock file would close that gap.
-    prefs.remove(inboxKey);
+    prefs.setStringList(takenKey, ids);
     return added;
+  }
+
+  /// The share card's side of the inbox: adds [rows], keeping the newest few.
+  Future<void> _sendToInbox(Iterable<DownloadRecord> rows) async {
+    await prefs.reload();
+    final all = [...?prefs.getStringList(inboxKey), for (final r in rows) jsonEncode(r.toJson())];
+    await prefs.setStringList(inboxKey, all.length > inboxCap ? all.sublist(all.length - inboxCap) : all);
   }
 
   void _onUpdate(JobUpdate u) {
@@ -347,7 +361,7 @@ class AppState extends ChangeNotifier {
     _saveSettings();
     _save();
     if (fromShareCard) {
-      await prefs.setStringList(inboxKey, [...?prefs.getStringList(inboxKey), jsonEncode(record.toJson())]);
+      await _sendToInbox([record]);
     }
     notifyListeners();
     await engine.enqueue(record.toSpec());
@@ -388,7 +402,7 @@ class AppState extends ChangeNotifier {
     records.insertAll(0, made);
     _save();
     if (fromShareCard) {
-      await prefs.setStringList(inboxKey, [...?prefs.getStringList(inboxKey), for (final r in made) jsonEncode(r.toJson())]);
+      await _sendToInbox(made);
     }
     notifyListeners();
     for (final r in made) {

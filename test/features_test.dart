@@ -163,6 +163,33 @@ void main() {
       await app.adoptShared();
       expect(app.records.where((x) => x.id == r.id), hasLength(1));
     });
+
+    test('adopting never clears rows the card adds, and a removed row stays removed', () async {
+      final card = await fakeState();
+      final app = AppState(engine: card.engine, prefs: card.prefs, cacheThumbnails: false, haptics: SilentHaptics());
+      await app.load();
+      final info = MediaInfo.fromJson(sampleInfo());
+      final option = audioOptions(info.formats, info.durationSec).first;
+      final a = await card.startDownload(info, option, fromShareCard: true);
+      await app.adoptShared();
+      // The card's row stays in the inbox, so one it adds mid-read is never wiped.
+      expect(card.prefs.getStringList(AppState.inboxKey), hasLength(1));
+      app.removeRecord(app.records.firstWhere((x) => x.id == a.id));
+      final b = await card.startDownload(info, option, fromShareCard: true);
+      await app.adoptShared();
+      expect(app.records.where((x) => x.id == b.id), hasLength(1));
+      expect(app.records.where((x) => x.id == a.id), isEmpty);
+    });
+
+    test('the inbox keeps only the newest rows', () async {
+      final card = await fakeState();
+      final info = MediaInfo.fromJson(sampleInfo());
+      final option = audioOptions(info.formats, info.durationSec).first;
+      for (var i = 0; i < AppState.inboxCap + 5; i++) {
+        await card.startDownload(info, option, fromShareCard: true);
+      }
+      expect(card.prefs.getStringList(AppState.inboxKey), hasLength(AppState.inboxCap));
+    });
   });
 
   group('haptics', () {
