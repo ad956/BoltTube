@@ -46,11 +46,23 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
         // Just enqueued: the chain append may not have landed yet, so it is queued, not lost.
         val fresh = (DownloadQueue.currentJobs(context) - byJob.keys.filterNotNull().toSet())
             .map { JobUpdate(jobId = it, state = JobState.QUEUED, percent = 0.0) }
-        fresh + byJob.mapNotNull { (jobId, infos) ->
+        // Finished long enough ago that WorkManager pruned it: its file is still on record.
+        val pruned = DownloadQueue.allSaved(context)
+            .filterKeys { it !in byJob.keys }
+            .map { (jobId, saved) -> doneUpdate(jobId, saved) }
+        fresh + pruned + byJob.mapNotNull { (jobId, infos) ->
             if (jobId == null) return@mapNotNull null
-            // Paused or cancelled while it waited: its worker skipped, so say what the user chose.
-            DownloadQueue.stoppedState(context, jobId)?.let {
-                return@mapNotNull JobUpdate(jobId = jobId, state = it, percent = 0.0)
+            // Ended, or paused or cancelled while it waited (its worker skipped): say so.
+            // A finished job also says where its file went, or the app would keep a
+            // "done" row with no file and offer to download it again.
+            DownloadQueue.stoppedState(context, jobId)?.let { stopped ->
+                if (stopped == JobState.DONE) {
+                    val saved = DownloadQueue.saved(context, jobId)
+                        ?: savedFrom(infos.lastOrNull { it.state == WorkInfo.State.SUCCEEDED }?.outputData)
+                    if (saved != null) return@mapNotNull doneUpdate(jobId, saved)
+                } else {
+                    return@mapNotNull JobUpdate(jobId = jobId, state = stopped, percent = 0.0)
+                }
             }
             val current = DownloadQueue.currentRun(context, jobId)
             val runOf = { i: WorkInfo -> i.tags.firstOrNull { it.startsWith(DownloadWorker.RUN_TAG) }?.removePrefix(DownloadWorker.RUN_TAG) }
@@ -80,6 +92,22 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
             )
         }
     }
+
+    private fun savedFrom(out: androidx.work.Data?): DownloadQueue.Saved? {
+        if (out == null) return null
+        val uri = out.getString(DownloadWorker.KEY_URI) ?: return null
+        return DownloadQueue.Saved(uri, out.getString(DownloadWorker.KEY_NAME), out.getString(DownloadWorker.KEY_FOLDER), out.getLong(DownloadWorker.KEY_SIZE, 0))
+    }
+
+    private fun doneUpdate(jobId: String, saved: DownloadQueue.Saved) = JobUpdate(
+        jobId = jobId,
+        state = JobState.DONE,
+        percent = 100.0,
+        mediaUri = saved.uri,
+        fileName = saved.name,
+        folder = saved.folder,
+        sizeBytes = saved.size.takeIf { it > 0 },
+    )
 
     override suspend fun updateEngine(): String = wrap {
         // Replacing yt-dlp under a running download would break it.

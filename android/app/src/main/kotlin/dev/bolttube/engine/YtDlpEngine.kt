@@ -12,27 +12,56 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 object YtDlpEngine {
     private const val PREFS = "engine"
     private const val LAST_UPDATE = "last_update_check"
     private const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
+    private const val UPDATE_WAIT_MS = 60_000L
 
     private val lock = Mutex()
     @Volatile private var ready = false
 
+    private val updating = AtomicBoolean(false)
+
     /** Unpacks the bundled runtime once and keeps yt-dlp current. Returns the yt-dlp version. */
     suspend fun ensureReady(context: Context): String = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        lock.withLock {
-            if (!ready) {
+        val first = lock.withLock {
+            if (ready) {
+                false
+            } else {
                 YoutubeDL.getInstance().init(app)
                 FFmpeg.getInstance().init(app)
                 ready = true
-                updateIfDue(app)
+                true
             }
         }
+        // The daily update downloads from the network: run it on its own, so a slow
+        // or offline connection never holds up start-up or the first link.
+        if (first) updateInBackground(app)
         YoutubeDL.getInstance().version(app) ?: ""
+    }
+
+    private fun updateInBackground(context: Context) {
+        if (!updating.compareAndSet(false, true)) return
+        Thread {
+            try {
+                updateIfDue(context)
+            } finally {
+                updating.set(false)
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Holds a yt-dlp run while the background update replaces yt-dlp, for at
+     * most [UPDATE_WAIT_MS]; a stuck update never blocks a run for longer.
+     */
+    private fun awaitUpdate() {
+        val until = System.currentTimeMillis() + UPDATE_WAIT_MS
+        while (updating.get() && System.currentTimeMillis() < until) Thread.sleep(200)
     }
 
     /** True while a download runs: yt-dlp must not be replaced under it. */
@@ -54,6 +83,7 @@ object YtDlpEngine {
     suspend fun fetchInfo(context: Context, url: String): String {
         ensureReady(context)
         return withContext(Dispatchers.IO) {
+            awaitUpdate()
             val request = baseRequest(context, url)
             request.addOption("--dump-single-json")
             request.addOption("--no-playlist")
@@ -65,6 +95,7 @@ object YtDlpEngine {
     suspend fun fetchPlaylist(context: Context, url: String): String {
         ensureReady(context)
         return withContext(Dispatchers.IO) {
+            awaitUpdate()
             val request = baseRequest(context, url)
             request.addOption("--flat-playlist")
             request.addOption("--dump-single-json")
@@ -82,6 +113,7 @@ object YtDlpEngine {
         onProgress: (Float, Long, String) -> Unit,
     ): File {
         workDir.mkdirs()
+        awaitUpdate()
         // Each download writes its own copy of the cache, so jobs running side by
         // side never write the same files; the shared one is kept fresh by fetchInfo.
         val cache = File(workDir, ".cache")

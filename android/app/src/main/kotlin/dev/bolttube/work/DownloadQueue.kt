@@ -27,6 +27,7 @@ object DownloadQueue {
     private const val KEY_SLOTS = "slots"
     private const val RUN = "run:"
     private const val STOPPED = "stopped:"
+    private const val SAVED = "saved:"
 
     /** Jobs whose worker is running in this process. */
     val running: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -80,11 +81,41 @@ object DownloadQueue {
      * app reads it even after WorkManager prunes old work. A run that was
      * replaced by a newer enqueue leaves the newer one alone.
      */
-    fun finish(context: Context, jobId: String, runId: String?, state: JobState) {
+    fun finish(context: Context, jobId: String, runId: String?, state: JobState, saved: Saved? = null) {
         val p = prefs(context)
         if (runId != null && p.getString(RUN + jobId, null) != runId) return
-        p.edit().remove(RUN + jobId).putInt(STOPPED + jobId, state.raw).commit()
+        val edit = p.edit().remove(RUN + jobId).putInt(STOPPED + jobId, state.raw)
+        if (saved != null) edit.putString(SAVED + jobId, saved.encode()) else edit.remove(SAVED + jobId)
+        edit.commit()
     }
+
+    /**
+     * Where a finished job's file went. Kept beside its state, so an app that
+     * was closed when the job ended still learns the file, not only "done".
+     */
+    data class Saved(val uri: String, val name: String?, val folder: String?, val size: Long) {
+        internal fun encode(): String =
+            org.json.JSONObject().put("uri", uri).put("name", name).put("folder", folder).put("size", size).toString()
+
+        companion object {
+            internal fun decode(raw: String?): Saved? = raw?.let {
+                runCatching {
+                    val o = org.json.JSONObject(it)
+                    Saved(o.getString("uri"), o.optString("name").ifEmpty { null }, o.optString("folder").ifEmpty { null }, o.optLong("size"))
+                }.getOrNull()
+            }
+        }
+    }
+
+    /** The file a job saved, or null when it saved none or ended before this was kept. */
+    fun saved(context: Context, jobId: String): Saved? = Saved.decode(prefs(context).getString(SAVED + jobId, null))
+
+    /** Every job with a saved file on record, also those WorkManager has since pruned. */
+    fun allSaved(context: Context): Map<String, Saved> =
+        prefs(context).all.mapNotNull { (key, value) ->
+            if (!key.startsWith(SAVED)) return@mapNotNull null
+            Saved.decode(value as? String)?.let { key.removePrefix(SAVED) to it }
+        }.toMap()
 
     /** Jobs enqueued that WorkManager may not list yet (the enqueue runs on a background thread). */
     fun currentJobs(context: Context): Set<String> =

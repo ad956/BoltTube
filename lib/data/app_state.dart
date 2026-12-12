@@ -74,12 +74,31 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _startEngine() async {
+    // Each step stands alone: a link, a job list or a file check that fails
+    // must not keep the engine from starting, or Home says "Engine not ready"
+    // about an engine that was never asked to start.
     try {
       incomingUrl ??= await engine.takePendingSharedUrl();
       notifyListeners();
-      await reconcile();
-      unawaited(engine.setParallel(settings.parallel).catchError((Object _) {}));
-      await refreshFiles();
+    } catch (_) {}
+    await reconcile();
+    unawaited(engine.setParallel(settings.parallel).catchError((Object _) {}));
+    unawaited(refreshFiles());
+    await retryEngine();
+  }
+
+  Future<void>? _starting;
+
+  /// Starts the engine, or tries again after it failed. Unlike [updateEngine]
+  /// it needs no network, so it works offline and while downloads run.
+  Future<void> retryEngine() => _starting ??= _retryEngine().whenComplete(() => _starting = null);
+
+  Future<void> _retryEngine() async {
+    if (engineError != null) {
+      engineError = null;
+      notifyListeners();
+    }
+    try {
       engineVersion = await engine.init();
       engineError = null;
     } on EngineError catch (e) {
@@ -102,9 +121,18 @@ class AppState extends ChangeNotifier {
       final jobs = await engine.listJobs();
       final byId = {for (final j in jobs) j.jobId: j};
       var changed = false;
-      for (final r in records.where((r) => r.isActive).toList()) {
+      for (final r in records.where((r) => r.isActive || (r.isDone && r.mediaUri == null)).toList()) {
         final job = byId[r.id];
         final before = r.state;
+        if (r.isDone) {
+          // Finished while the app was closed, and only "done" reached it: take the
+          // file's place from the engine, so the row plays instead of asking to download again.
+          if (job != null && job.state == JobState.done && job.mediaUri != null) {
+            r.apply(job);
+            changed = true;
+          }
+          continue;
+        }
         if (job == null) {
           // The system dropped it: offer a retry instead of a row stuck at "downloading".
           r.state = JobState.failed;
@@ -135,7 +163,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       for (final r in records.where((r) => r.isDone && r.mediaUri != null)) {
-        r.missing = !await engine.fileExists(r.mediaUri!);
+        try {
+          r.missing = !await engine.fileExists(r.mediaUri!);
+        } catch (_) {
+          // Unknown is not missing: keep the row playable and check again next time.
+        }
       }
       try {
         storage = await engine.storage();

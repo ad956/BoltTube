@@ -78,6 +78,45 @@ void main() {
       expect(s.records.single.state, JobState.queued);
     });
 
+    test('a job that finished while the app was closed gets its file back, so it plays', () async {
+      final api = FakeEngineApi(jobs: [
+        JobUpdate(jobId: 'a', state: JobState.done, percent: 100, mediaUri: 'content://media/external/video/media/7', fileName: 'a.mp4', folder: 'Movies/BoltTube', sizeBytes: 1000),
+      ]);
+      // Only "done" reached the app before: the row has no file.
+      final s = await fakeState(api: api, records: [_job('a', JobState.done, percent: 100)]);
+      await pumpEventQueue();
+      final r = s.records.single;
+      expect(r.state, JobState.done);
+      expect(r.mediaUri, 'content://media/external/video/media/7');
+      expect(r.fileName, 'a.mp4');
+      expect(r.missing, isFalse);
+    });
+
+    test('a done row the engine no longer knows stays done', () async {
+      final s = await fakeState(api: FakeEngineApi(), records: [_job('a', JobState.done, percent: 100)]);
+      await pumpEventQueue();
+      expect(s.records.single.state, JobState.done);
+    });
+
+    test('the engine starts even when an earlier start-up step fails', () async {
+      final api = _NoLink();
+      final s = await fakeState(api: api);
+      await pumpEventQueue();
+      expect(s.engineVersion, isNotNull);
+      expect(s.engineError, isNull);
+    });
+
+    test('retrying the engine starts it again without updating yt-dlp', () async {
+      final api = _FailsOnce();
+      final s = await fakeState(api: api);
+      await pumpEventQueue();
+      expect(s.engineError, isNotNull);
+      await s.retryEngine();
+      expect(s.engineError, isNull);
+      expect(s.engineVersion, isNotNull);
+      expect(api.updates, 0);
+    });
+
     test('reconcile survives an engine that cannot be reached', () async {
       final api = _Throwing();
       final s = await fakeState(api: api, records: [_job('a', JobState.queued)]);
@@ -179,5 +218,30 @@ class _PerLink extends FakeEngineApi {
   Future<String> fetchInfo(String url) async {
     if (url.contains('bad')) throw PlatformException(code: 'engine', message: 'ERROR: Unsupported URL: $url');
     return super.fetchInfo(url);
+  }
+}
+
+class _NoLink extends FakeEngineApi {
+  @override
+  Future<String?> takePendingSharedUrl() async => throw PlatformException(code: 'channel-error', message: 'Unable to establish connection on channel.');
+}
+
+class _FailsOnce extends FakeEngineApi {
+  var _failed = false;
+  var updates = 0;
+
+  @override
+  Future<String> init() async {
+    if (!_failed) {
+      _failed = true;
+      throw PlatformException(code: 'engine', message: 'Unable to establish connection on channel.');
+    }
+    return super.init();
+  }
+
+  @override
+  Future<String> updateEngine() async {
+    updates++;
+    return super.updateEngine();
   }
 }

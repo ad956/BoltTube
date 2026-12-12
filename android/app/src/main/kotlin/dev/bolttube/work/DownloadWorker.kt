@@ -172,7 +172,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     .addAction(0, applicationContext.getString(R.string.action_open), openFileIntent(saved.uri)),
             )
             Result.success(
-                ended(JobState.DONE)
+                ended(JobState.DONE, DownloadQueue.Saved(saved.uri.toString(), saved.name, saved.folder, size))
                     .putString(KEY_URI, saved.uri.toString())
                     .putString(KEY_NAME, saved.name)
                     .putString(KEY_FOLDER, saved.folder)
@@ -248,8 +248,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 
     /** The run's last word: kept for the app, then handed to WorkManager. */
-    private fun ended(state: JobState): Data.Builder {
-        DownloadQueue.finish(applicationContext, jobId, runId, state)
+    private fun ended(state: JobState, saved: DownloadQueue.Saved? = null): Data.Builder {
+        DownloadQueue.finish(applicationContext, jobId, runId, state, saved)
         return result(state)
     }
 

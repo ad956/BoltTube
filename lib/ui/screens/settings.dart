@@ -310,13 +310,13 @@ class _EngineCard extends StatelessWidget {
                         child: PrimaryButton(
                           label: noSpace ? 'Free up space' : 'Try again',
                           height: 44,
-                          onTap: noSpace ? () => state.engine.openStorageSettings() : () => _update(context),
+                          onTap: noSpace ? () => state.engine.openStorageSettings() : state.retryEngine,
                         ),
                       ),
                       if (noSpace) ...[
                         const SizedBox(width: 6),
                         TextButton(
-                          onPressed: () => _update(context),
+                          onPressed: state.retryEngine,
                           style: TextButton.styleFrom(foregroundColor: Tone.text2, minimumSize: const Size(48, 44)),
                           child: const Text('Try again'),
                         ),

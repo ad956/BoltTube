@@ -89,6 +89,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     // Jobs may have moved while the app was in the background.
     unawaited(s.reconcile());
+    // A start that failed (often while the app was in the background) gets another go.
+    if (s.engineVersion == null && s.engineError != null) unawaited(s.retryEngine());
     if (widget.readClipboard) _checkClipboard();
   }
 
@@ -901,7 +903,7 @@ class _EngineBanner extends StatelessWidget {
           ),
         ),
         TextButton(
-          onPressed: () => unawaited(state.updateEngine().catchError((_) {})),
+          onPressed: () => unawaited(state.retryEngine()),
           style: TextButton.styleFrom(foregroundColor: Tone.accent, minimumSize: const Size(48, 44)),
           child: const Text('Retry'),
         ),
