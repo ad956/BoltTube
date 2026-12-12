@@ -42,6 +42,8 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
     override fun cancel(jobId: String) = DownloadWorker.stop(context, jobId, JobState.CANCELED)
 
     override suspend fun listJobs(): List<JobUpdate> = withContext(Dispatchers.IO) {
+        // A download queued just before the app's process died never reached a chain: queue it again.
+        DownloadWorker.recover(context)
         // Tags are "download", the worker class name, "run:<id>" and the job id;
         // only the id has no dot or colon. A resumed job has one WorkInfo per run.
         val byJob = WorkManager.getInstance(context).getWorkInfosByTag("download").get()

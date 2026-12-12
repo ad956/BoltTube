@@ -25,6 +25,29 @@ class DownloadQueueTest {
     }
 
     @Test
+    fun wifiOnlyJobsWaitOnChainsOfTheirOwn() {
+        // On mobile data a Wi-Fi-only job must not hold back jobs allowed to run now.
+        assertEquals("downloads-0", DownloadQueue.chainName(0))
+        assertEquals("downloads-wifi-0", DownloadQueue.chainName(0, wifiOnly = true))
+    }
+
+    @Test
+    fun aQueuedRunKeepsItsInputUntilItsAppendLands() {
+        val bytes = byteArrayOf(1, 2, 3, 0, -1)
+        val (wifi, back) = DownloadQueue.decodePending(DownloadQueue.encodePending(true, bytes))!!
+        assertTrue(wifi)
+        assertArrayEquals(bytes, back)
+        assertFalse(DownloadQueue.decodePending(DownloadQueue.encodePending(false, bytes))!!.first)
+        assertNull(DownloadQueue.decodePending("garbage"))
+        assertNull(DownloadQueue.decodePending(null))
+    }
+
+    @Test
+    fun aStalledDownloadReadsAsANetworkFailure() {
+        assertEquals(dev.bolttube.R.string.fail_network, DownloadWorker.failReason(DownloadWorker.STALLED))
+    }
+
+    @Test
     fun slotsStayBetweenOneAndThree() {
         assertEquals(1, DownloadQueue.clampSlots(0))
         assertEquals(2, DownloadQueue.clampSlots(2))

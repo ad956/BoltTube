@@ -20,12 +20,14 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -41,6 +43,8 @@ import dev.bolttube.save.MediaStoreSaver
 import dev.bolttube.widget.SavingWidget
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 
 /** The app's state colours (lib/core/tokens.dart Hue), for notifications. */
 internal object Hue {
@@ -65,6 +69,15 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(preparing())
 
     private val runId = inputData.getString(KEY_RUN)
+
+    /** When yt-dlp last printed a line, for the stall check. */
+    @Volatile private var lastOutput = 0L
+
+    /** Past the download, into joining or converting, where long silences are normal. */
+    @Volatile private var joining = false
+
+    /** The stall check ended yt-dlp. */
+    @Volatile private var stalled = false
 
     override suspend fun doWork(): Result {
         val context = applicationContext
@@ -203,7 +216,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 emit(JobState.CANCELED, 0.0)
                 return Result.success(ended(JobState.CANCELED).build())
             }
-            val message = e.message ?: e.javaClass.simpleName
+            val message = if (stalled) STALLED else e.message ?: e.javaClass.simpleName
             SavingWidget.onStopped(applicationContext, jobId)
             JobBus.emit(JobUpdate(jobId = jobId, state = JobState.FAILED, percent = 0.0, error = message))
             notifyResult(
@@ -221,6 +234,19 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
      */
     private suspend fun downloadKillable(workDir: File, onProgress: (Float, Long, String) -> Unit): File = coroutineScope {
         var done = false
+        lastOutput = System.currentTimeMillis()
+        // yt-dlp that prints nothing for minutes while downloading has hung (a dead
+        // connection it never gives up on): end it, so the jobs behind it move on.
+        val stallWatch = if (spec.kind == MediaKind.IMAGE) null else launch {
+            while (true) {
+                delay(STALL_CHECK_MS)
+                if (!joining && System.currentTimeMillis() - lastOutput > STALL_MS) {
+                    stalled = true
+                    YoutubeDL.getInstance().destroyProcessById(jobId)
+                    break
+                }
+            }
+        }
         val watcher = launch {
             try {
                 awaitCancellation()
@@ -237,11 +263,20 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     // gallery-dl reports no percent: the card shows a moving bar until the file lands.
                     GalleryEngine.download(applicationContext, spec.url, spec.formatSelector.toIntOrNull() ?: 1, workDir, jobId)
                 } else {
-                    YtDlpEngine.download(applicationContext, spec, workDir, jobId, onProgress)
+                    YtDlpEngine.download(applicationContext, spec, workDir, jobId) { progress, eta, line ->
+                        lastOutput = System.currentTimeMillis()
+                        // Joining and converting print little while ffmpeg works: not a stall.
+                        if (line.startsWith("[Merger]") || line.startsWith("[ExtractAudio]") || line.startsWith("[VideoConvertor]") ||
+                            line.startsWith("[FixupM") || line.startsWith("[Metadata]") || line.startsWith("[EmbedThumbnail]")) {
+                            joining = true
+                        }
+                        onProgress(progress, eta, line)
+                    }
                 }
             }
         } finally {
             done = true
+            stallWatch?.cancel()
             watcher.cancel()
         }
     }
@@ -490,18 +525,43 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 .putBoolean(KEY_PACED, spec.paced == true)
                 .putString(KEY_RUN, runId)
                 .build()
-            val network = if (spec.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
-            val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-                .setInputData(data)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
-                .addTag("download")
-                .addTag(spec.jobId)
-                .addTag(RUN_TAG + runId)
-                .build()
-            DownloadQueue.enqueue(context, spec.jobId, runId, request)
+            DownloadQueue.enqueue(context, spec.jobId, runId, spec.wifiOnly, data, ::request)
             JobBus.emit(JobUpdate(jobId = spec.jobId, state = JobState.QUEUED, percent = 0.0))
             return spec.jobId
         }
+
+        /** The WorkManager request for a run, from its input. */
+        internal fun request(data: Data): OneTimeWorkRequest {
+            val network = if (data.getBoolean(KEY_WIFI, false)) NetworkType.UNMETERED else NetworkType.CONNECTED
+            val runId = data.getString(KEY_RUN)
+            val jobId = data.getString(KEY_JOB) ?: error("no job id")
+            return OneTimeWorkRequestBuilder<DownloadWorker>()
+                .setInputData(data)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+                // A run the system stopped (the network went) tries again soon, not after
+                // WorkManager's default doubling wait, which grows to hours and holds the chain.
+                .setBackoffCriteria(BackoffPolicy.LINEAR, RETRY_SECONDS, TimeUnit.SECONDS)
+                .addTag("download")
+                .addTag(jobId)
+                .addTag(RUN_TAG + runId)
+                .build()
+        }
+
+        private const val RETRY_SECONDS = 15L
+
+        /** No line from yt-dlp for this long, before joining, ends the run. */
+        internal const val STALL_MS = 5 * 60_000L
+        private const val STALL_CHECK_MS = 30_000L
+
+        /** Reads as a network failure, so the card says to check the connection and retry. */
+        internal const val STALLED = "Download stalled: timed out with no data for 5 minutes"
+
+        /** Appends again any run whose append was lost with its process. */
+        fun recover(context: Context) = DownloadQueue.recover(
+            context,
+            hasRun = { wm, runId -> wm.getWorkInfosByTag(RUN_TAG + runId).get().isNotEmpty() },
+            build = ::request,
+        )
 
         /** Marks a WorkInfo's run: "run:<id>". */
         const val RUN_TAG = "run:"
