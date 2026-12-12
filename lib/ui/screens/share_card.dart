@@ -10,6 +10,7 @@ import '../../core/qualities.dart';
 import '../../core/theme.dart';
 import '../../data/app_state.dart';
 import '../../data/models.dart';
+import '../gallery_picker.dart';
 import '../glyphs.dart';
 import '../kit.dart';
 import '../dot_art.dart';
@@ -45,13 +46,22 @@ class _ShareCardState extends State<ShareCard> {
   EngineError? _error;
   ShareChoice? _starting;
 
+  /// A post's files left out, by place (from 1).
+  Set<int> _off = {};
+
   AppState get s => widget.state;
   String get _site => siteOf(widget.url ?? '');
 
   @override
   void initState() {
     super.initState();
-    if (widget.url != null && _info == null) unawaited(_read());
+    final url = widget.url;
+    if (url != null && isPlaylistUrl(url)) {
+      // A playlist opens in the app, where every video is listed to pick from.
+      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onChoose(url));
+      return;
+    }
+    if (url != null && _info == null) unawaited(_read());
   }
 
   Future<void> _read() async {
@@ -83,9 +93,24 @@ class _ShareCardState extends State<ShareCard> {
   Future<void> _start(ShareChoice choice) async {
     final info = _info, url = widget.url;
     if (url == null) return;
-    s.rememberShareChoice(_site, choice);
+    if (info?.gallery == null) s.rememberShareChoice(_site, choice);
     if (choice == ShareChoice.choose || info == null) {
       widget.onChoose(url);
+      return;
+    }
+    if (info.gallery != null) {
+      setState(() => _starting = choice);
+      try {
+        await s.saveGallery(info, skip: _off, fromShareCard: true);
+        widget.onClose();
+      } on EngineError catch (e) {
+        if (mounted) {
+          setState(() {
+            _error = e;
+            _starting = null;
+          });
+        }
+      }
       return;
     }
     final option = choice == ShareChoice.audio ? _audio : _best;
@@ -193,8 +218,7 @@ class _ShareCardState extends State<ShareCard> {
     // The first time on a site, Best is the filled button.
     final lead = last ?? ShareChoice.best;
     final best = _best, audio = _audio;
-    String? detail(QualityOption? o) =>
-        o == null ? null : [o.label, if (o.sizeBytes != null) formatBytes(o.sizeBytes, approx: o.approx)].join(' · ');
+    String? detail(QualityOption? o) => o == null ? null : [o.label, if (o.sizeBytes != null) formatBytes(o.sizeBytes, approx: o.approx)].join(' · ');
     final busy = _starting != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -205,7 +229,10 @@ class _ShareCardState extends State<ShareCard> {
             info == null
                 ? const ClipRRect(
                     borderRadius: BorderRadius.all(Radius.circular(Corner.thumb)),
-                    child: ColoredBox(color: Tone.surface2, child: SizedBox(width: 88, height: 50, child: MatrixScan(height: 50, rows: 5, neutral: true))),
+                    child: ColoredBox(
+                      color: Tone.surface2,
+                      child: SizedBox(width: 88, height: 50, child: MatrixScan(height: 50, rows: 5, neutral: true)),
+                    ),
                   )
                 : MediaThumb(seed: info.title, kind: MediaKind.video, url: info.thumbnail, width: 88, height: 50, radius: Corner.thumb),
             const SizedBox(width: 12),
@@ -232,40 +259,52 @@ class _ShareCardState extends State<ShareCard> {
           ],
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _ChoiceTile(
-                filled: lead == ShareChoice.best,
-                glyph: Glyph.film,
-                label: 'Best quality',
-                detail: detail(best),
-                busy: _starting == ShareChoice.best,
-                onTap: info == null || busy ? null : () => _start(ShareChoice.best),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _ChoiceTile(
-                filled: lead == ShareChoice.audio,
-                glyph: Glyph.music,
-                label: 'Audio only',
-                detail: detail(audio),
-                busy: _starting == ShareChoice.audio,
-                onTap: info == null || busy ? null : () => _start(ShareChoice.audio),
-              ),
-            ),
+        if (info?.gallery case final post?) ...[
+          if (post.items.length > 1) ...[
+            GalleryPicker(post: post, off: _off, strip: true, size: 64, onChanged: (v) => setState(() => _off = v)),
+            const SizedBox(height: 10),
           ],
-        ),
-        const SizedBox(height: 10),
-        _ChooseRow(filled: lead == ShareChoice.choose, onTap: busy ? null : () => _start(ShareChoice.choose)),
-        if (last != null) ...[
-          const SizedBox(height: 10),
-          Text(
-            'The filled button is your last pick on ${siteLabel(_site)}',
-            textAlign: TextAlign.center,
-            style: Txt.caption,
+          _ChoiceTile(
+            filled: true,
+            glyph: Glyph.download,
+            label: galleryButtonLabel(post, _off),
+            detail: null,
+            busy: _starting == ShareChoice.best,
+            onTap: busy || _off.length == post.items.length ? null : () => _start(ShareChoice.best),
           ),
+        ] else
+          Row(
+            children: [
+              Expanded(
+                child: _ChoiceTile(
+                  filled: lead == ShareChoice.best,
+                  glyph: Glyph.film,
+                  label: 'Best quality',
+                  detail: detail(best),
+                  busy: _starting == ShareChoice.best,
+                  onTap: info == null || busy ? null : () => _start(ShareChoice.best),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ChoiceTile(
+                  filled: lead == ShareChoice.audio,
+                  glyph: Glyph.music,
+                  label: 'Audio only',
+                  detail: detail(audio),
+                  busy: _starting == ShareChoice.audio,
+                  onTap: info == null || busy ? null : () => _start(ShareChoice.audio),
+                ),
+              ),
+            ],
+          ),
+        if (info?.gallery == null) ...[
+          const SizedBox(height: 10),
+          _ChooseRow(filled: lead == ShareChoice.choose, onTap: busy ? null : () => _start(ShareChoice.choose)),
+        ],
+        if (last != null && info?.gallery == null) ...[
+          const SizedBox(height: 10),
+          Text('The filled button is your last pick on ${siteLabel(_site)}', textAlign: TextAlign.center, style: Txt.caption),
         ],
       ],
     );
@@ -275,14 +314,7 @@ class _ShareCardState extends State<ShareCard> {
 /// Best or Audio: a glyph, the label and the size it will save, in mono.
 /// The filled one is solid off-white with black text, the primary-button look.
 class _ChoiceTile extends StatelessWidget {
-  const _ChoiceTile({
-    required this.filled,
-    required this.glyph,
-    required this.label,
-    required this.detail,
-    required this.busy,
-    required this.onTap,
-  });
+  const _ChoiceTile({required this.filled, required this.glyph, required this.label, required this.detail, required this.busy, required this.onTap});
 
   final bool filled;
   final Glyph glyph;
@@ -314,10 +346,18 @@ class _ChoiceTile extends StatelessWidget {
       label: detail == null ? label : '$label, $detail',
       excludeSemantics: true,
       child: Material(
-        color: solid ? Tone.primary : ring ? Tone.surface3 : Tone.surface2,
+        color: solid
+            ? Tone.primary
+            : ring
+            ? Tone.surface3
+            : Tone.surface2,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(Corner.field),
-          side: solid ? BorderSide.none : ring ? const BorderSide(color: Tone.text, width: 2) : const BorderSide(color: Tone.control),
+          side: solid
+              ? BorderSide.none
+              : ring
+              ? const BorderSide(color: Tone.text, width: 2)
+              : const BorderSide(color: Tone.control),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -338,10 +378,18 @@ class _ChoiceTile extends StatelessWidget {
                   // Grows with the text size; holds its place while the size loads.
                   constraints: BoxConstraints(minHeight: MediaQuery.textScalerOf(context).scale(16)),
                   child: busy
-                      ? const Align(alignment: Alignment.centerLeft, child: SizedBox(width: 60, child: MatrixScan(height: 6, rows: 1, neutral: true)))
+                      ? const Align(
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(width: 60, child: MatrixScan(height: 6, rows: 1, neutral: true)),
+                        )
                       : detail == null
                       ? const Align(alignment: Alignment.centerLeft, child: Skeleton(height: 9, width: 72, radius: 3))
-                      : Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.dataSmall.copyWith(color: sub, fontSize: 12)),
+                      : Text(
+                          detail!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Txt.dataSmall.copyWith(color: sub, fontSize: 12),
+                        ),
                 ),
               ],
             ),
@@ -376,7 +424,15 @@ class _ChooseRow extends StatelessWidget {
             const SizedBox(width: 14),
             Icon(Icons.tune_rounded, size: 18, color: filled ? Tone.onPrimary : Tone.text2),
             const SizedBox(width: 10),
-            Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('Choose quality and format', style: Txt.button.copyWith(color: filled ? Tone.onPrimary : Tone.text, fontWeight: FontWeight.w500)))),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Choose quality and format',
+                  style: Txt.button.copyWith(color: filled ? Tone.onPrimary : Tone.text, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
             Icon(Icons.chevron_right_rounded, size: 20, color: filled ? Tone.onPrimary : Tone.text3),
             const SizedBox(width: 8),
           ],
@@ -422,14 +478,14 @@ class _Problem extends StatelessWidget {
       Row(
         children: [
           if (secondary != null) ...[
-            Expanded(child: SecondaryButton(label: secondary!.$1, onTap: secondary!.$2)),
+            Expanded(
+              child: SecondaryButton(label: secondary!.$1, onTap: secondary!.$2),
+            ),
             const SizedBox(width: 10),
           ],
           // A lone Close is a dismiss, never styled as the main action.
           Expanded(
-            child: secondary == null
-                ? SecondaryButton(label: primary.$1, onTap: primary.$2)
-                : PrimaryButton(label: primary.$1, height: 48, onTap: primary.$2),
+            child: secondary == null ? SecondaryButton(label: primary.$1, onTap: primary.$2) : PrimaryButton(label: primary.$1, height: 48, onTap: primary.$2),
           ),
         ],
       ),

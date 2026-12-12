@@ -17,6 +17,7 @@ import '../glyphs.dart';
 import '../kit.dart';
 import '../dot_art.dart';
 import '../matrix.dart';
+import '../gallery_picker.dart';
 import '../widgets.dart';
 import 'convert_sheet.dart';
 import 'quality_picker.dart';
@@ -64,7 +65,15 @@ Future<void> showDownloadSheet(BuildContext context, AppState state, String url,
     showAppSheet<void>(context, (_) => DownloadSheet(state: state, url: url, preloaded: preloaded));
 
 class DownloadSheet extends StatefulWidget {
-  const DownloadSheet({super.key, required this.state, required this.url, this.preloaded, this.initialKind, this.showOptions = false, this.showAllFormats = false});
+  const DownloadSheet({
+    super.key,
+    required this.state,
+    required this.url,
+    this.preloaded,
+    this.initialKind,
+    this.showOptions = false,
+    this.showAllFormats = false,
+  });
 
   final AppState state;
   final String url;
@@ -94,6 +103,9 @@ class _DownloadSheetState extends State<DownloadSheet> {
   late bool _allFormats = widget.showAllFormats;
   ConvertPreset? _preset;
   RangeValues? _clip;
+
+  /// A post's files left out, by place (from 1); every one is picked to start.
+  Set<int> _off = {};
 
   AppState get s => widget.state;
 
@@ -145,11 +157,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
 
   void _pickFor(MediaKind kind) {
     final site = _info!.site.isNotEmpty ? _info!.site : siteOf(widget.url);
-    _choice = pickDefault(
-      kind == MediaKind.video ? _video : _audio,
-      rememberedKey: s.rememberedKey(site, kind),
-      defaultHeight: s.settings.defaultHeight,
-    );
+    _choice = pickDefault(kind == MediaKind.video ? _video : _audio, rememberedKey: s.rememberedKey(site, kind), defaultHeight: s.settings.defaultHeight);
   }
 
   Future<void> _start() async {
@@ -164,13 +172,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     final pause = Duration(milliseconds: reduceMotion(context) ? 0 : 380);
     try {
-      await s.startDownload(
-        _info!,
-        choice,
-        preset: _kind == MediaKind.video ? _preset : null,
-        clipStart: _clip?.start.round(),
-        clipEnd: _clip?.end.round(),
-      );
+      await s.startDownload(_info!, choice, preset: _kind == MediaKind.video ? _preset : null, clipStart: _clip?.start.round(), clipEnd: _clip?.end.round());
       // Let the burst read before the sheet drops away.
       await Future<void>.delayed(pause);
       navigator.pop();
@@ -189,12 +191,113 @@ class _DownloadSheetState extends State<DownloadSheet> {
         ? _ErrorView(error: _error!, details: _details, onDetails: () => setState(() => _details = !_details), onFix: _fix)
         : _info == null
         ? const _LoadingView()
+        : _info!.gallery != null
+        ? _galleryContent(context, _info!, _info!.gallery!)
         : _content(context);
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
       child: AnimatedSwitcher(duration: const Duration(milliseconds: 180), child: body),
+    );
+  }
+
+  Future<void> _saveGallery() async {
+    final post = _info!.gallery!;
+    final picked = post.items.length - _off.length;
+    if (picked == 0 || _starting) return;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _starting = true;
+      _burst++;
+    });
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final pause = Duration(milliseconds: reduceMotion(context) ? 0 : 380);
+    try {
+      await s.saveGallery(_info!, skip: _off);
+      await Future<void>.delayed(pause);
+      navigator.pop();
+      messenger?.showSnackBar(SnackBar(content: Text(picked == 1 ? 'Saving “${_info!.title}”' : 'Saving $picked files')));
+    } on EngineError catch (e) {
+      setState(() {
+        _starting = false;
+        _error = e;
+      });
+    }
+  }
+
+  /// A post of photos: its files, each picked to start, and one Save button.
+  Widget _galleryContent(BuildContext context, MediaInfo info, GalleryPost post) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final many = post.items.length > 1;
+    return Column(
+      key: const ValueKey('gallery'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MediaThumb(seed: info.title, kind: MediaKind.image, url: info.thumbnail, width: 58, height: 58, radius: Corner.thumb),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            info.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            joinFacts([if (info.uploader != null) info.uploader!, siteLabel(info.site)]),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Txt.dataSmall.copyWith(height: 1.4),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (many) ...[const SizedBox(height: 14), GalleryPicker(post: post, off: _off, onChanged: (v) => setState(() => _off = v))],
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+        Container(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + bottom),
+          decoration: const BoxDecoration(
+            color: Tone.surface1,
+            border: Border(top: BorderSide(color: Tone.hairline)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ImpactBurst(
+                trigger: _burst == 0 ? null : _burst,
+                size: 200,
+                child: PrimaryButton(
+                  label: galleryButtonLabel(post, _off),
+                  leading: AnimatedDownloadGlyph(active: _starting, size: 19, color: Tone.onPrimary),
+                  onTap: _off.length == post.items.length || _starting ? null : _saveGallery,
+                ),
+              ),
+              if (s.settings.wifiOnly) ...[const SizedBox(height: 8), const Text('Starts on Wi-Fi only. Change this in Settings.', style: Txt.caption)],
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -211,10 +314,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
       case ErrorFix.openStorage:
         await s.engine.openStorageSettings();
       case ErrorFix.supportedSites:
-        await launchUrl(
-          Uri.parse('https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md'),
-          mode: LaunchMode.externalApplication,
-        );
+        await launchUrl(Uri.parse('https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md'), mode: LaunchMode.externalApplication);
       case ErrorFix.none:
         Navigator.of(context).pop();
     }
@@ -264,7 +364,12 @@ class _DownloadSheetState extends State<DownloadSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(info.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+                          Text(
+                            info.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600),
+                          ),
                           const SizedBox(height: 4),
                           // Who on one line, length and site on the next, so no line ends on "·".
                           for (final line in meta.split('\n'))
@@ -276,10 +381,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                 ),
                 const SizedBox(height: 18),
                 Segmented<MediaKind>(
-                  items: [
-                    (MediaKind.video, 'Video', Glyph.film, _video.isNotEmpty),
-                    (MediaKind.audio, 'Audio', Glyph.music, true),
-                  ],
+                  items: [(MediaKind.video, 'Video', Glyph.film, _video.isNotEmpty), (MediaKind.audio, 'Audio', Glyph.music, true)],
                   value: _kind,
                   tints: const {MediaKind.video: Hue.video, MediaKind.audio: Hue.audio},
                   onChanged: (k) => setState(() {
@@ -289,19 +391,17 @@ class _DownloadSheetState extends State<DownloadSheet> {
                 ),
                 const SizedBox(height: 20),
                 if (video) ...[
-                  QualityPicker(
-                    options: _video,
-                    selected: choice,
-                    lastUsed: _remembered,
-                    onChanged: (o) => setState(() => _choice = o),
-                  ),
+                  QualityPicker(options: _video, selected: choice, lastUsed: _remembered, onChanged: (o) => setState(() => _choice = o)),
                   if (hasDuplicates) ...[
                     const SizedBox(height: 4),
                     // Only the streams the ruler does not already show.
                     Builder(
                       builder: (context) {
                         final onRuler = {for (final o in QualityPicker.notchesFor(_video, selected: choice, lastUsed: _remembered)) o.key};
-                        final others = [for (final o in _video) if (!onRuler.contains(o.key)) o];
+                        final others = [
+                          for (final o in _video)
+                            if (!onRuler.contains(o.key)) o,
+                        ];
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -313,7 +413,13 @@ class _DownloadSheetState extends State<DownloadSheet> {
                             ),
                             if (_allFormats) ...[
                               const SizedBox(height: 8),
-                              _OptionList(options: others, choice: choice, remembered: _remembered, onTap: (o) => setState(() => _choice = o), colour: Hue.video),
+                              _OptionList(
+                                options: others,
+                                choice: choice,
+                                remembered: _remembered,
+                                onTap: (o) => setState(() => _choice = o),
+                                colour: Hue.video,
+                              ),
                             ],
                           ],
                         );
@@ -326,29 +432,29 @@ class _DownloadSheetState extends State<DownloadSheet> {
                 // The extras are always in view, on both tabs, so no summary row repeats them.
                 const _OptionsLabel('Extras'),
                 RowGroup(
-                    children: [
-                      if (video)
-                        SwitchRow(
-                          title: 'Subtitles',
-                          detail: 'Embed when the site has them',
-                          value: s.settings.subtitles,
-                          onChanged: (v) => setState(() => s.updateSettings((x) => x.subtitles = v)),
-                        ),
-                      if (info.site == 'youtube')
-                        SwitchRow(
-                          title: 'Skip sponsors',
-                          detail: 'Cuts sponsor segments (SponsorBlock)',
-                          value: s.settings.sponsorBlock,
-                          onChanged: (v) => setState(() => s.updateSettings((x) => x.sponsorBlock = v)),
-                        ),
+                  children: [
+                    if (video)
                       SwitchRow(
-                        title: 'Cover art and details',
-                        detail: 'Adds the picture and title to the file',
-                        value: s.settings.embedThumbnail,
-                        onChanged: (v) => setState(() => s.updateSettings((x) => x.embedThumbnail = v)),
+                        title: 'Subtitles',
+                        detail: 'Embed when the site has them',
+                        value: s.settings.subtitles,
+                        onChanged: (v) => setState(() => s.updateSettings((x) => x.subtitles = v)),
                       ),
-                    ],
-                  ),
+                    if (info.site == 'youtube')
+                      SwitchRow(
+                        title: 'Skip sponsors',
+                        detail: 'Cuts sponsor segments (SponsorBlock)',
+                        value: s.settings.sponsorBlock,
+                        onChanged: (v) => setState(() => s.updateSettings((x) => x.sponsorBlock = v)),
+                      ),
+                    SwitchRow(
+                      title: 'Cover art and details',
+                      detail: 'Adds the picture and title to the file',
+                      value: s.settings.embedThumbnail,
+                      onChanged: (v) => setState(() => s.updateSettings((x) => x.embedThumbnail = v)),
+                    ),
+                  ],
+                ),
                 // Converting and clipping change the file itself, so they stay folded
                 // behind one row, the same row on both tabs.
                 if (video || (info.durationSec ?? 0) >= 10) ...[
@@ -402,10 +508,7 @@ class _DownloadSheetState extends State<DownloadSheet> {
                   onTap: choice == null || _starting ? null : _start,
                 ),
               ),
-              if (s.settings.wifiOnly) ...[
-                const SizedBox(height: 8),
-                const Text('Starts on Wi-Fi only. Change this in Settings.', style: Txt.caption),
-              ],
+              if (s.settings.wifiOnly) ...[const SizedBox(height: 8), const Text('Starts on Wi-Fi only. Change this in Settings.', style: Txt.caption)],
             ],
           ),
         ),
@@ -428,8 +531,7 @@ class _OptionList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => RowGroup(
     children: [
-      for (final o in options)
-        _OptionRow(option: o, selected: o.key == choice?.key, lastUsed: o.key == remembered, onTap: () => onTap(o), colour: colour),
+      for (final o in options) _OptionRow(option: o, selected: o.key == choice?.key, lastUsed: o.key == remembered, onTap: () => onTap(o), colour: colour),
     ],
   );
 }
@@ -546,7 +648,10 @@ class _LoadingView extends StatelessWidget {
             // reading is not saving yet.
             const ClipRRect(
               borderRadius: BorderRadius.all(Radius.circular(Corner.thumb)),
-              child: ColoredBox(color: Tone.surface2, child: SizedBox(width: 104, height: 58, child: MatrixScan(height: 58, rows: 6, neutral: true))),
+              child: ColoredBox(
+                color: Tone.surface2,
+                child: SizedBox(width: 104, height: 58, child: MatrixScan(height: 58, rows: 6, neutral: true)),
+              ),
             ),
             const SizedBox(width: 14),
             // Where the title will appear.
@@ -622,7 +727,11 @@ class _ErrorView extends StatelessWidget {
         if (details)
           Container(
             padding: const EdgeInsets.fromLTRB(14, 12, 6, 4),
-            decoration: BoxDecoration(color: Tone.page, borderRadius: BorderRadius.circular(Corner.field), border: Border.all(color: Tone.hairline)),
+            decoration: BoxDecoration(
+              color: Tone.page,
+              borderRadius: BorderRadius.circular(Corner.field),
+              border: Border.all(color: Tone.hairline),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

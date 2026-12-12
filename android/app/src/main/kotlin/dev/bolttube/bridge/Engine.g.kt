@@ -201,9 +201,11 @@ class FlutterError (
   val details: Any? = null
 ) : RuntimeException()
 
+/** [image] is a photo, or any file of a post that yt-dlp does not save, fetched with gallery-dl. */
 enum class MediaKind(val raw: Int) {
   VIDEO(0),
-  AUDIO(1);
+  AUDIO(1),
+  IMAGE(2);
 
   companion object {
     private val pigeonValues = values()
@@ -240,7 +242,10 @@ data class DownloadSpec (
   val url: String,
   val title: String,
   val kind: MediaKind,
-  /** A yt-dlp format expression, passed to `-f` as a single argument. */
+  /**
+   * A yt-dlp format expression, passed to `-f` as a single argument. For
+   * [MediaKind.image] it is the file's number in the post, from 1.
+   */
   val formatSelector: String,
   /** Target audio format when [kind] is audio, e.g. `m4a` or `mp3`. */
   val audioFormat: String? = null,
@@ -476,6 +481,11 @@ interface EngineApi {
   suspend fun fetchInfo(url: String): String
   /** The entries of a playlist, without their formats: yt-dlp's `--flat-playlist -J`. */
   suspend fun fetchPlaylist(url: String): String
+  /**
+   * The files of a post (photos, a carousel), as gallery-dl's `--dump-json`
+   * messages; `[3, url, metadata]` is one file.
+   */
+  suspend fun fetchGallery(url: String): String
   fun enqueue(spec: DownloadSpec): String
   /** How many downloads run at once, 1 to 3. */
   fun setParallel(slots: Long)
@@ -554,6 +564,25 @@ interface EngineApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.fetchPlaylist(urlArg))
+              } catch (exception: Throwable) {
+                EnginePigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.bolttube.EngineApi.fetchGallery$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val urlArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.fetchGallery(urlArg))
               } catch (exception: Throwable) {
                 EnginePigeonUtils.wrapError(exception)
               }

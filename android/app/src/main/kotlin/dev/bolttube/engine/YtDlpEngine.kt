@@ -170,6 +170,8 @@ object YtDlpEngine {
                 args += "--audio-format" to (spec.audioFormat ?: "m4a")
                 spec.audioBitrate?.let { args += "--audio-quality" to "${it}K" }
             }
+            // Photos go through GalleryEngine, never yt-dlp.
+            MediaKind.IMAGE -> Unit
         }
         return args
     }

@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import com.yausername.youtubedl_android.YoutubeDL
 import dev.bolttube.R
 import dev.bolttube.engine.Envelope
+import dev.bolttube.engine.GalleryEngine
 import dev.bolttube.engine.YtDlpEngine
 import dev.bolttube.work.DownloadQueue
 import dev.bolttube.work.DownloadWorker
@@ -25,6 +26,8 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
     override suspend fun fetchInfo(url: String): String = wrap { YtDlpEngine.fetchInfo(context, url) }
 
     override suspend fun fetchPlaylist(url: String): String = wrap { YtDlpEngine.fetchPlaylist(context, url) }
+
+    override suspend fun fetchGallery(url: String): String = wrap { GalleryEngine.fetch(context, url) }
 
     override fun enqueue(spec: DownloadSpec): String = DownloadWorker.enqueue(context, spec)
 

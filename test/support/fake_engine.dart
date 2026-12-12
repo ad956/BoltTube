@@ -44,6 +44,15 @@ class FakeEngineApi implements EngineApi {
   int? slots;
   Uint8List? envelope;
 
+  /// gallery-dl's `--dump-json` messages for [fetchGallery]; null finds nothing.
+  List<dynamic>? gallery;
+
+  @override
+  Future<String> fetchGallery(String url) async {
+    if (gallery == null) throw PlatformException(code: 'engine', message: 'ERROR: Unsupported URL: $url');
+    return jsonEncode(gallery);
+  }
+
   @override
   Future<String> fetchPlaylist(String url) async => jsonEncode(playlist ?? info ?? sampleInfo());
 

@@ -57,9 +57,7 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     final raw = prefs.getString(_recordsKey);
     if (raw != null) {
-      records = (jsonDecode(raw) as List)
-          .map((e) => DownloadRecord.fromJson(e as Map<String, dynamic>))
-          .toList();
+      records = (jsonDecode(raw) as List).map((e) => DownloadRecord.fromJson(e as Map<String, dynamic>)).toList();
     }
     final s = prefs.getString(_settingsKey);
     if (s != null) settings = AppSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
@@ -210,9 +208,11 @@ class AppState extends ChangeNotifier {
       // Most likely started from the share card: adopt it, then apply. Each
       // unknown id is looked up once, so old jobs don't reload on every tick.
       if (!_lookedUp.add(u.jobId)) return;
-      unawaited(adoptShared().then((_) {
-        if (_find(u.jobId) != null) _onUpdate(u);
-      }));
+      unawaited(
+        adoptShared().then((_) {
+          if (_find(u.jobId) != null) _onUpdate(u);
+        }),
+      );
       return;
     }
     final before = r.state;
@@ -253,16 +253,12 @@ class AppState extends ChangeNotifier {
 
   List<DownloadRecord> get active => records.where((r) => r.isActive).toList();
 
-  List<DownloadRecord> get queueItems => records
-      .where((r) => r.isActive || r.state == JobState.paused || r.state == JobState.failed)
-      .toList();
+  List<DownloadRecord> get queueItems => records.where((r) => r.isActive || r.state == JobState.paused || r.state == JobState.failed).toList();
 
   List<DownloadRecord> get saved =>
-      records.where((r) => r.isDone).toList()
-        ..sort((a, b) => (b.finishedAt ?? b.createdAt).compareTo(a.finishedAt ?? a.createdAt));
+      records.where((r) => r.isDone).toList()..sort((a, b) => (b.finishedAt ?? b.createdAt).compareTo(a.finishedAt ?? a.createdAt));
 
-  List<DownloadRecord> savedSince(DateTime from) =>
-      saved.where((r) => (r.finishedAt ?? r.createdAt).isAfter(from)).toList();
+  List<DownloadRecord> savedSince(DateTime from) => saved.where((r) => (r.finishedAt ?? r.createdAt).isAfter(from)).toList();
 
   int get savedBytes => saved.where((r) => !r.missing).fold(0, (a, r) => a + (r.sizeBytes ?? 0));
 
@@ -292,9 +288,7 @@ class AppState extends ChangeNotifier {
       selector: 'b',
       createdAt: DateTime.now(),
       uploader: source.uploader,
-      durationSec: preset.maxSeconds != null && (source.durationSec ?? 0) > preset.maxSeconds!
-          ? preset.maxSeconds
-          : source.durationSec,
+      durationSec: preset.maxSeconds != null && (source.durationSec ?? 0) > preset.maxSeconds! ? preset.maxSeconds : source.durationSec,
       thumbUrl: source.thumbUrl,
       thumbPath: source.thumbPath,
       convertPreset: preset.id,
@@ -330,9 +324,7 @@ class AppState extends ChangeNotifier {
       selector: option.selector,
       createdAt: DateTime.now(),
       uploader: info.uploader,
-      durationSec: clipStart != null || clipEnd != null
-          ? (clipEnd ?? info.durationSec ?? 0) - (clipStart ?? 0)
-          : info.durationSec,
+      durationSec: clipStart != null || clipEnd != null ? (clipEnd ?? info.durationSec ?? 0) - (clipStart ?? 0) : info.durationSec,
       thumbUrl: info.thumbnail,
       audioFormat: option.audioFormat,
       audioBitrate: option.audioBitrate,
@@ -362,6 +354,48 @@ class AppState extends ChangeNotifier {
     // The first dot lights as the job is queued.
     if (settings.haptics) unawaited(_haptics.started());
     return record;
+  }
+
+  /// Queues every file of a post that gallery-dl read: one row per photo (or
+  /// clip), saved as it is, in the post's order. Returns the new rows.
+  /// [skip] holds the places (from 1) of files left out.
+  Future<List<DownloadRecord>> saveGallery(MediaInfo info, {Set<int> skip = const {}, bool fromShareCard = false}) async {
+    final post = info.gallery!;
+    final items = [
+      for (final i in post.items)
+        if (!skip.contains(i.index)) i,
+    ];
+    final site = post.site.isNotEmpty ? post.site : siteOf(info.url);
+    final now = DateTime.now();
+    final n = post.items.length;
+    final made = [
+      for (final item in items)
+        DownloadRecord(
+          id: _newId(),
+          url: info.url,
+          site: site,
+          title: n > 1 ? '${info.title} (${item.index}/$n)' : info.title,
+          kind: MediaKind.image,
+          qualityLabel: item.isVideo ? 'Clip' : 'Photo',
+          selector: '${item.index}',
+          // A microsecond apart, so the list keeps the post's order.
+          createdAt: now.add(Duration(microseconds: n - item.index)),
+          uploader: info.uploader,
+          thumbUrl: item.isVideo ? post.thumbnail : item.url,
+          wifiOnly: settings.wifiOnly,
+        ),
+    ];
+    records.insertAll(0, made);
+    _save();
+    if (fromShareCard) {
+      await prefs.setStringList(inboxKey, [...?prefs.getStringList(inboxKey), for (final r in made) jsonEncode(r.toJson())]);
+    }
+    notifyListeners();
+    for (final r in made) {
+      await engine.enqueue(r.toSpec());
+    }
+    if (made.isNotEmpty && settings.haptics) unawaited(_haptics.started());
+    return made;
   }
 
   /// The share card's last button on [site], or null the first time there.
@@ -569,8 +603,7 @@ class AppState extends ChangeNotifier {
   }
 
   static final _rand = Random();
-  static String _newId() =>
-      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 30).toRadixString(36)}';
+  static String _newId() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 30).toRadixString(36)}';
 
   @override
   void dispose() {

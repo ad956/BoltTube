@@ -363,7 +363,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 const _fitsBoth = 'Fits both';
 
 String _quality(DownloadRecord r) {
-  if (r.kind == MediaKind.video) return r.qualityLabel;
+  if (r.kind != MediaKind.audio) return r.qualityLabel;
   final ext = r.fileFormat;
   return ext.isEmpty ? 'AUDIO' : ext;
 }

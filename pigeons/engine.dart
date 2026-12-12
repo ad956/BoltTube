@@ -8,7 +8,8 @@ import 'package:pigeon/pigeon.dart';
     dartPackageName: 'bolttube',
   ),
 )
-enum MediaKind { video, audio }
+/// [image] is a photo, or any file of a post that yt-dlp does not save, fetched with gallery-dl.
+enum MediaKind { video, audio, image }
 
 enum JobState {
   queued,
@@ -37,7 +38,8 @@ class DownloadSpec {
   String title;
   MediaKind kind;
 
-  /// A yt-dlp format expression, passed to `-f` as a single argument.
+  /// A yt-dlp format expression, passed to `-f` as a single argument. For
+  /// [MediaKind.image] it is the file's number in the post, from 1.
   String formatSelector;
 
   /// Target audio format when [kind] is audio, e.g. `m4a` or `mp3`.
@@ -98,6 +100,11 @@ abstract class EngineApi {
   /// The entries of a playlist, without their formats: yt-dlp's `--flat-playlist -J`.
   @async
   String fetchPlaylist(String url);
+
+  /// The files of a post (photos, a carousel), as gallery-dl's `--dump-json`
+  /// messages; `[3, url, metadata]` is one file.
+  @async
+  String fetchGallery(String url);
 
   String enqueue(DownloadSpec spec);
 

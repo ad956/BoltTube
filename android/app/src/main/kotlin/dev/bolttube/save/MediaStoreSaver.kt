@@ -20,19 +20,41 @@ object MediaStoreSaver {
 
     fun mimeType(file: File, kind: MediaKind): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
-            ?: if (kind == MediaKind.VIDEO) "video/mp4" else "audio/mp4"
+            ?: when (kind) {
+                MediaKind.VIDEO -> "video/mp4"
+                MediaKind.AUDIO -> "audio/mp4"
+                MediaKind.IMAGE -> "image/jpeg"
+            }
+
+    /**
+     * Where a file belongs. A post's file can be a video or a song as well as a
+     * photo, so for [MediaKind.IMAGE] the file's own type decides.
+     */
+    fun collectionKind(file: File, kind: MediaKind): MediaKind {
+        if (kind != MediaKind.IMAGE) return kind
+        val mime = mimeType(file, kind)
+        return when {
+            mime.startsWith("video/") -> MediaKind.VIDEO
+            mime.startsWith("audio/") -> MediaKind.AUDIO
+            else -> MediaKind.IMAGE
+        }
+    }
 
     fun folderFor(kind: MediaKind): String =
-        (if (kind == MediaKind.VIDEO) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC) +
-            "/" + APP_FOLDER
+        when (kind) {
+            MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
+            MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
+            MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
+        } + "/" + APP_FOLDER
 
-    /** Copies [file] into the shared Movies or Music collection and deletes the original. */
+    /** Copies [file] into the shared Movies, Music or Pictures collection and deletes the original. */
     suspend fun save(context: Context, file: File, kind: MediaKind): SavedFile {
-        val folder = folderFor(kind)
+        val target = collectionKind(file, kind)
+        val folder = folderFor(target)
         val saved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            insert(context, file, kind, folder)
+            insert(context, file, target, folder)
         } else {
-            copyLegacy(context, file, kind, folder)
+            copyLegacy(context, file, target, folder)
         }
         file.delete()
         return saved
@@ -40,10 +62,10 @@ object MediaStoreSaver {
 
     private fun insert(context: Context, file: File, kind: MediaKind, folder: String): SavedFile {
         val resolver = context.contentResolver
-        val collection = if (kind == MediaKind.VIDEO) {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val collection = when (kind) {
+            MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            MediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)

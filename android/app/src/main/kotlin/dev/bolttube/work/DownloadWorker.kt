@@ -14,6 +14,7 @@ import android.provider.OpenableColumns
 import androidx.core.app.NotificationCompat
 import dev.bolttube.engine.Converter
 import dev.bolttube.engine.Envelope
+import dev.bolttube.engine.GalleryEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -224,11 +225,21 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             try {
                 awaitCancellation()
             } finally {
-                if (!done) YoutubeDL.getInstance().destroyProcessById(jobId)
+                if (!done) {
+                    YoutubeDL.getInstance().destroyProcessById(jobId)
+                    GalleryEngine.destroy(jobId)
+                }
             }
         }
         try {
-            withContext(Dispatchers.IO) { YtDlpEngine.download(applicationContext, spec, workDir, jobId, onProgress) }
+            withContext(Dispatchers.IO) {
+                if (spec.kind == MediaKind.IMAGE) {
+                    // gallery-dl reports no percent: the card shows a moving bar until the file lands.
+                    GalleryEngine.download(applicationContext, spec.url, spec.formatSelector.toIntOrNull() ?: 1, workDir, jobId)
+                } else {
+                    YtDlpEngine.download(applicationContext, spec, workDir, jobId, onProgress)
+                }
+            }
         } finally {
             done = true
             watcher.cancel()
@@ -501,6 +512,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 // setup, convert and save check between steps.
                 stopReasons[jobId] = reason
                 YoutubeDL.getInstance().destroyProcessById(jobId)
+                GalleryEngine.destroy(jobId)
                 return
             }
             // Waiting, paused or failed: forget the run, so a waiting worker skips.

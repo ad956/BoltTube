@@ -24,7 +24,20 @@ import '../matrix.dart';
 import '../widgets.dart';
 import 'convert_sheet.dart';
 
-Future<void> openPlayer(BuildContext context, AppState state, DownloadRecord record) => Navigator.of(context).push(
+Future<void> openPlayer(BuildContext context, AppState state, DownloadRecord record) async {
+  // A photo (or a post's clip) opens in the phone's own viewer.
+  if (record.kind == MediaKind.image && record.mediaUri != null && !record.missing) {
+    try {
+      return await state.engine.openFile(record.mediaUri!);
+    } catch (_) {
+      // No app takes it: fall through to the screen, which says what went wrong.
+    }
+  }
+  if (!context.mounted) return;
+  return _push(context, state, record);
+}
+
+Future<void> _push(BuildContext context, AppState state, DownloadRecord record) => Navigator.of(context).push(
   PageRouteBuilder<void>(
     transitionDuration: const Duration(milliseconds: 220),
     pageBuilder: (_, _, _) => PlayerScreen(state: state, record: record),

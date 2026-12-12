@@ -21,6 +21,8 @@ Future<void> main() async {
     final gpl = await rootBundle.loadString('assets/licenses/GPL-3.0.txt');
     yield LicenseEntryWithLineBreaks(['FFmpeg'], 'This build of FFmpeg includes GPL parts (x264) and is licensed under the GNU General Public License, version 2 or later. The version 3 text follows.\n\n$gpl');
     yield LicenseEntryWithLineBreaks(['youtubedl-android'], gpl);
+    yield LicenseEntryWithLineBreaks(['gallery-dl'], await rootBundle.loadString('assets/licenses/gallery-dl-GPL-2.0.txt'));
+    yield LicenseEntryWithLineBreaks(['requests', 'urllib3', 'idna', 'certifi', 'charset-normalizer'], await rootBundle.loadString('assets/licenses/gallery-dl-deps.txt'));
   });
   final engine = Engine();
   // Unpacking the runtime takes a few seconds on first launch, so start early.

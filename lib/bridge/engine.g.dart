@@ -107,9 +107,11 @@ int _deepHash(Object? value) {
 }
 
 
+/// [image] is a photo, or any file of a post that yt-dlp does not save, fetched with gallery-dl.
 enum MediaKind {
   video,
-  audio;
+  audio,
+  image;
 }
 
 enum JobState {
@@ -153,7 +155,8 @@ class DownloadSpec {
 
   MediaKind kind;
 
-  /// A yt-dlp format expression, passed to `-f` as a single argument.
+  /// A yt-dlp format expression, passed to `-f` as a single argument. For
+  /// [MediaKind.image] it is the file's number in the post, from 1.
   String formatSelector;
 
   /// Target audio format when [kind] is audio, e.g. `m4a` or `mp3`.
@@ -450,6 +453,26 @@ class EngineApi {
   /// The entries of a playlist, without their formats: yt-dlp's `--flat-playlist -J`.
   Future<String> fetchPlaylist(String url) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.bolttube.EngineApi.fetchPlaylist$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[url]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  /// The files of a post (photos, a carousel), as gallery-dl's `--dump-json`
+  /// messages; `[3, url, metadata]` is one file.
+  Future<String> fetchGallery(String url) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.bolttube.EngineApi.fetchGallery$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
