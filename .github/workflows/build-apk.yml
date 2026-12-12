@@ -51,6 +51,10 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > android/key.properties
 
+      # Packing the bundled Python and FFmpeg needs more memory than a laptop
+      # setting gives Gradle; the runner has plenty.
+      - run: sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g/' android/gradle.properties
+
       - run: flutter build apk --release --split-per-abi --build-number ${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
