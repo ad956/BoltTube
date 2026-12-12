@@ -119,6 +119,12 @@ def _keep(url, cache, files):
         return
     try:
         os.makedirs(cache, exist_ok=True)
+        # Lists past their time are never read again.
+        now = time.time()
+        for name in os.listdir(cache):
+            old = os.path.join(cache, name)
+            if name.startswith('post-') and now - os.path.getmtime(old) > _KEEP_S:
+                os.remove(old)
         with open(path + '.tmp', 'w', encoding='utf-8') as f:
             json.dump(files, f)
         os.replace(path + '.tmp', path)

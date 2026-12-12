@@ -84,14 +84,24 @@ object MediaStoreSaver {
             resolver.delete(uri, null, null)
             throw e
         }
-        return SavedFile(uri, file.name, folder)
+        // A second copy of the same video gets "(1)" added by the phone; keep the name it really has.
+        val name = runCatching {
+            resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: file.name
+        return SavedFile(uri, name, folder)
     }
 
     private suspend fun copyLegacy(context: Context, file: File, kind: MediaKind, folder: String): SavedFile {
         @Suppress("DEPRECATION")
         val dir = File(Environment.getExternalStorageDirectory(), folder).apply { mkdirs() }
-        val target = File(dir, file.name)
-        file.copyTo(target, overwrite = true)
+        // Never over an earlier download of the same video: that file still has its own row.
+        var target = File(dir, file.name)
+        var n = 1
+        val dot = if (file.extension.isEmpty()) "" else ".${file.extension}"
+        while (target.exists()) target = File(dir, "${file.nameWithoutExtension} (${n++})$dot")
+        file.copyTo(target)
         val scanned = suspendCoroutine { cont ->
             MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mimeType(target, kind))) { _, uri ->
                 cont.resume(uri)
