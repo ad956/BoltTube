@@ -1,6 +1,7 @@
 package dev.bolttube.engine
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -12,40 +13,65 @@ import java.util.concurrent.TimeUnit
  * yt-dlp does not save. gallery-dl, bundled as a zip of pure Python in
  * assets/gallery-dl.zip, runs on the same Python that yt-dlp uses, as its own
  * process.
+ *
+ * Instagram posts go to assets/post-reader.py instead: gallery-dl's Instagram
+ * reader needs a signed-in account, while yt-dlp's reads a public post without
+ * one. The script prints the same messages, so the rest of the app is unchanged.
  */
 object GalleryEngine {
     private const val ASSET = "gallery-dl.zip"
+    private const val READER = "post-reader.py"
     private const val INFO_TIMEOUT_S = 90L
 
     private val processes = ConcurrentHashMap<String, Process>()
 
-    /** The zip, copied out of the APK once per install or update. */
-    private fun zip(context: Context): File {
+    /** Posts that [READER] reads in place of gallery-dl. */
+    fun usesReader(url: String): Boolean {
+        val host = runCatching { Uri.parse(url.trim()).host }.getOrNull()?.lowercase() ?: return false
+        return host == "instagram.com" || host.endsWith(".instagram.com")
+    }
+
+    /** An asset, copied out of the APK once per install or update. */
+    @Synchronized
+    private fun asset(context: Context, name: String): File {
         val dir = File(context.noBackupFilesDir, "gallery-dl")
         val stamp = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-        val target = File(dir, "gallery-dl-$stamp.zip")
+        val target = File(dir, "$stamp-$name")
         if (!target.exists()) {
             dir.mkdirs()
-            dir.listFiles()?.forEach { it.delete() }
-            val part = File(dir, "$ASSET.part")
-            context.assets.open(ASSET).use { input -> part.outputStream().use { input.copyTo(it) } }
+            // Copies from an earlier install or update.
+            dir.listFiles()?.filter { !it.name.startsWith("$stamp-") }?.forEach { it.delete() }
+            val part = File(dir, "$stamp-$name.part")
+            context.assets.open(name).use { input -> part.outputStream().use { input.copyTo(it) } }
             part.renameTo(target)
         }
         return target
     }
 
-    /** The command and environment for one gallery-dl run, as youtubedl-android runs yt-dlp. */
-    private fun process(context: Context, args: List<String>): ProcessBuilder {
+    /** yt-dlp as youtubedl-android unpacked and keeps it updated: a zip Python can import from. */
+    private fun ytDlp(context: Context) = File(File(File(context.noBackupFilesDir, "youtubedl-android"), "yt-dlp"), "yt-dlp")
+
+    /**
+     * The command and environment for one run, as youtubedl-android runs yt-dlp:
+     * [READER] for an Instagram [url], gallery-dl for any other.
+     */
+    private fun process(context: Context, url: String, args: List<String>): ProcessBuilder {
         val python = File(context.applicationInfo.nativeLibraryDir, "libpython.so")
         val home = File(File(File(context.noBackupFilesDir, "youtubedl-android"), "packages"), "python/usr")
         val certs = File(home, "etc/tls/cert.pem").absolutePath
-        val command = listOf(python.absolutePath, "-m", "gallery_dl", "--config-ignore") + args
+        val reader = usesReader(url)
+        val command = if (reader) {
+            listOf(python.absolutePath, asset(context, READER).absolutePath) + args
+        } else {
+            listOf(python.absolutePath, "-m", "gallery_dl", "--config-ignore") + args
+        }
         return ProcessBuilder(command).apply {
             environment().apply {
                 putAll(Converter.env(context))
                 this["PYTHONHOME"] = home.absolutePath
                 this["HOME"] = home.absolutePath
-                this["PYTHONPATH"] = zip(context).absolutePath
+                this["PYTHONPATH"] = (if (reader) ytDlp(context) else asset(context, ASSET)).absolutePath
+                this["BOLT_CACHE"] = File(context.cacheDir, "yt-dlp").absolutePath
                 this["PYTHONDONTWRITEBYTECODE"] = "1"
                 this["PYTHONIOENCODING"] = "utf-8"
                 this["SSL_CERT_FILE"] = certs
@@ -62,7 +88,11 @@ object GalleryEngine {
     suspend fun fetch(context: Context, url: String): String {
         YtDlpEngine.ensureReady(context)
         return withContext(Dispatchers.IO) {
-            val p = process(context, listOf("--dump-json", "--", url)).start()
+            val reader = usesReader(url)
+            // The reader runs yt-dlp's own code: never while an update replaces it.
+            if (reader) YtDlpEngine.awaitUpdate()
+            val args = if (reader) listOf("info", url) else listOf("--dump-json", "--", url)
+            val p = process(context, url, args).start()
             val err = StringBuilder()
             val errReader = Thread { p.errorStream.bufferedReader().forEachLine { err.appendLine(it) } }.apply { start() }
             // A site that never answers must not hold the sheet open: stop the run after a while.
@@ -93,8 +123,14 @@ object GalleryEngine {
      */
     fun download(context: Context, url: String, index: Int, workDir: File, processId: String): File {
         workDir.mkdirs()
-        val args = listOf("--no-mtime", "--range", index.toString(), "-D", workDir.absolutePath, "--", url)
-        val p = process(context, args).redirectErrorStream(true).start()
+        val reader = usesReader(url)
+        if (reader) YtDlpEngine.awaitUpdate()
+        val args = if (reader) {
+            listOf("save", url, index.toString(), workDir.absolutePath)
+        } else {
+            listOf("--no-mtime", "--range", index.toString(), "-D", workDir.absolutePath, "--", url)
+        }
+        val p = process(context, url, args).redirectErrorStream(true).start()
         processes[processId] = p
         val log = StringBuilder()
         try {

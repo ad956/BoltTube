@@ -225,17 +225,21 @@ class Engine implements EngineEvents {
 
   Future<MediaInfo> fetchInfo(String url) async {
     await init();
-    if (prefersGallery(url)) {
+    final gallery = prefersGallery(url);
+    GalleryPost? first;
+    if (gallery) {
       // A carousel: yt-dlp would keep only its clips, so read the photos first.
-      final post = await fetchGallery(url);
-      if (post != null && post.photos > 0) return post.toInfo(url);
+      first = await fetchGallery(url);
+      if (first != null && first.photos > 0) return first.toInfo(url);
     }
     try {
       final json = await _guard(() => _api.fetchInfo(url));
       return MediaInfo.fromJson(jsonDecode(json) as Map<String, dynamic>);
     } on EngineError catch (e) {
-      // No video here: a post of photos may still be saved.
-      if (e.code == ErrorCode.noSpace || e.code == ErrorCode.network || e.code == ErrorCode.drm) rethrow;
+      // No video here: a post of photos may still be saved. A post already
+      // read above is not read again, which only doubled the wait for the error.
+      if (first != null) return first.toInfo(url);
+      if (gallery || e.code == ErrorCode.noSpace || e.code == ErrorCode.network || e.code == ErrorCode.drm) rethrow;
       final post = await fetchGallery(url);
       if (post == null) rethrow;
       return post.toInfo(url);

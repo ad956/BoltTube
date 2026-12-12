@@ -32,8 +32,19 @@ object YtDlpEngine {
             if (ready) {
                 false
             } else {
-                YoutubeDL.getInstance().init(app)
-                FFmpeg.getInstance().init(app)
+                // A first start cut short (the app closed while unpacking) can leave a
+                // half-written copy behind that fails every later start: unpack once more.
+                startOnce({ YoutubeDL.getInstance().init(app) }) {
+                    File(packages(app), "python").deleteRecursively()
+                    File(File(app.noBackupFilesDir, BASE), "yt-dlp").deleteRecursively()
+                    // yt-dlp is unpacked again at the bundled version: let the next update replace it.
+                    app.getSharedPreferences(BASE, Context.MODE_PRIVATE).edit()
+                        .remove("pythonLibVersion").remove("dlpVersion").remove("dlpVersionName").commit()
+                    app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(LAST_UPDATE).commit()
+                }
+                startOnce({ FFmpeg.getInstance().init(app) }) {
+                    File(packages(app), "ffmpeg").deleteRecursively()
+                }
                 ready = true
                 true
             }
@@ -43,6 +54,30 @@ object YtDlpEngine {
         if (first) updateInBackground(app)
         YoutubeDL.getInstance().version(app) ?: ""
     }
+
+    /** youtubedl-android's folder and its saved settings share this name. */
+    private const val BASE = "youtubedl-android"
+
+    private fun packages(context: Context) = File(File(context.noBackupFilesDir, BASE), "packages")
+
+    /** Runs [start]; if it fails, runs [clean] and [start] again, then reports the first failure's cause. */
+    private fun startOnce(start: () -> Unit, clean: () -> Unit) {
+        try {
+            start()
+        } catch (first: Exception) {
+            runCatching(clean)
+            try {
+                start()
+            } catch (again: Exception) {
+                throw IllegalStateException(describe(again), again)
+            }
+        }
+    }
+
+    /** An error and its causes on one line: "failed to initialize" alone says nothing. */
+    private fun describe(e: Throwable): String =
+        generateSequence(e) { it.cause }.mapNotNull { it.message?.trim()?.takeIf(String::isNotEmpty) }
+            .distinct().joinToString(": ").ifEmpty { e.javaClass.simpleName }
 
     private fun updateInBackground(context: Context) {
         if (!updating.compareAndSet(false, true)) return
@@ -59,7 +94,7 @@ object YtDlpEngine {
      * Holds a yt-dlp run while the background update replaces yt-dlp, for at
      * most [UPDATE_WAIT_MS]; a stuck update never blocks a run for longer.
      */
-    private fun awaitUpdate() {
+    internal fun awaitUpdate() {
         val until = System.currentTimeMillis() + UPDATE_WAIT_MS
         while (updating.get() && System.currentTimeMillis() < until) Thread.sleep(200)
     }
