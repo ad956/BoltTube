@@ -187,10 +187,8 @@ void main() {
       then: (t) async {
         await t.tap(find.byTooltip('Full screen').first);
         await t.pump();
-        // Auto, then portrait, then landscape.
-        await t.tap(find.bySemanticsLabel('Rotation: auto'));
-        await t.pump();
-        await t.tap(find.bySemanticsLabel('Rotation: portrait'));
+        // A tall video starts upright; Rotate turns it sideways.
+        await t.tap(find.byTooltip('Rotate'));
         await t.pump();
       }, after: wide);
   shot('player_sideways_controls_hidden', wide, (t) async => PlayerScreen(state: await state(), record: wideVideo, controller: _controller(wideVideo, playing: true)),
@@ -330,10 +328,10 @@ Future<void> _composeBoard() async {
   final blocks = <(String, int, List<(String, String)>)>[
     ('1 · Player upright: real shape, letterboxed; tap shows play and full screen', 4, [
       ('Wide video, just opened', _f('player_wide_upright')), ('Tall video (Short): held to 30 %, pillarboxed', _f('player_tall_upright')),
-      ('Tall, playing: the overlay hides after 3 s', _f('player_tall_upright_hidden')), ('Tall, full screen: AUTO keeps portrait', _f('player_full_portrait_tall')),
+      ('Tall, playing: the overlay hides after 3 s', _f('player_tall_upright_hidden')), ('Tall, full screen: stays upright', _f('player_full_portrait_tall')),
     ]),
     ('1 · Full screen and sideways', 2, [
-      ('Wide video, full screen (AUTO -> landscape)', _f('player_full_landscape', '800x360')), ('Tall video locked to LANDSCAPE: letterboxed', _f('player_full_lock_landscape', '800x360')),
+      ('Wide video, full screen: turns sideways', _f('player_full_landscape', '800x360')), ('Tall video rotated sideways: letterboxed', _f('player_full_lock_landscape', '800x360')),
       ('Phone turned, controls hidden by a tap', _f('player_sideways_controls_hidden', '800x360')),
     ]),
     ('2 · The meter follows the song: verse, chorus, paused in the quiet break (label: M4A, was MP4)', 3, [

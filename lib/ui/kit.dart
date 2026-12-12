@@ -277,7 +277,10 @@ class Segmented<T> extends StatelessWidget {
       borderRadius: BorderRadius.circular(Corner.field),
       border: Border.all(color: Tone.control),
     ),
+    // Stretched, so the selected segment's pill fills the control's height
+    // instead of hugging its label.
     child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (v, label, glyph, enabled) in items)
           Expanded(

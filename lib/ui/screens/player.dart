@@ -216,9 +216,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _scheduleHide();
   }
 
-  /// Auto, then portrait, then landscape.
-  Future<void> _cycleTurn() async {
-    setState(() => _turn = Turn.values[(_turn.index + 1) % Turn.values.length]);
+  /// Turns the picture the other way: upright to sideways, or back. Full
+  /// screen starts the way the video is shaped.
+  Future<void> _rotate() async {
+    setState(() => _turn = _turn.resolve(_ratio) == Turn.portrait ? Turn.landscape : Turn.portrait);
     if (_full) await SystemChrome.setPreferredOrientations(_orientations);
     _scheduleHide();
   }
@@ -263,6 +264,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onSkip: _skip,
       onEnd: _audio ? _toggleRepeat : _toggleFull,
       ready: ready,
+      compact: !_audio && MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height,
       // Until the file opens, the length comes from the saved record.
       known: Duration(seconds: r.durationSec ?? 0),
     );
@@ -316,7 +318,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if (!ready) const Center(child: _Opening(audio: false)),
       ],
     );
-    final turn = _TurnButton(turn: _turn, resolved: _turn.resolve(ratio), onTap: _cycleTurn);
+    final turn = IconButton(
+      tooltip: 'Rotate',
+      onPressed: _rotate,
+      icon: const Icon(Icons.screen_rotation_rounded, size: 22, color: Tone.text),
+    );
     final size = MediaQuery.sizeOf(context);
     final landscape = size.width > size.height;
 
@@ -409,6 +415,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       onShare: gone ? null : () => widget.state.engine.shareFiles([r.mediaUri!]),
       extra: _full ? turn : null,
       overPicture: true,
+      compact: landscape,
     );
     // Upright full screen with black bands of 72 dp or more (a Short): the
     // bar and the controls get bands of their own and the picture fits
@@ -618,7 +625,10 @@ class _Fade extends StatelessWidget {
 
 /// Back, the title with its quality and size in mono, and share.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.record, required this.onShare, this.bare = false, this.extra, this.overPicture = false});
+  const _TopBar({required this.record, required this.onShare, this.bare = false, this.extra, this.overPicture = false, this.compact = false});
+
+  /// Sideways: less room above and below the title, so more picture shows.
+  final bool compact;
 
   /// The bar's height under the status bar, without the scrim's tail.
   static const height = 72.0;
@@ -655,7 +665,7 @@ class _TopBar extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(4, 6, 4, overPicture ? 34 : 18),
+          padding: EdgeInsets.fromLTRB(4, compact ? 2 : 6, 4, compact ? 16 : (overPicture ? 34 : 18)),
           child: Row(
             children: [
               IconButton(
@@ -728,50 +738,6 @@ enum Turn {
 
   Turn resolve(double ratio) => this == auto ? (ratio < 1 ? portrait : landscape) : this;
 
-  String get label => switch (this) {
-    auto => 'AUTO',
-    portrait => 'PORTRAIT',
-    landscape => 'LANDSCAPE',
-  };
-}
-
-/// Full screen's turn control: a phone outline the way it will sit, and the
-/// mode in mono. Tapping steps auto, portrait, landscape.
-class _TurnButton extends StatelessWidget {
-  const _TurnButton({required this.turn, required this.resolved, required this.onTap});
-
-  final Turn turn;
-  final Turn resolved;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Rotation: ${turn.name}',
-    excludeSemantics: true,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        // A solid fill, so a title burnt into the picture never shows through.
-        decoration: BoxDecoration(color: Tone.surface1, borderRadius: BorderRadius.circular(10), border: Border.all(color: Tone.control)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              turn == Turn.auto ? Icons.screen_rotation_rounded : (resolved == Turn.portrait ? Icons.stay_current_portrait_rounded : Icons.stay_current_landscape_rounded),
-              size: 18,
-              color: Tone.text,
-            ),
-            const SizedBox(width: 6),
-            Text(turn.label, style: Txt.tag.copyWith(color: Tone.text)),
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 /// Over the upright picture after a tap: a round play or pause in the middle
@@ -837,7 +803,12 @@ class _Controls extends StatelessWidget {
     this.ready = true,
     this.known = Duration.zero,
     this.banded = false,
+    this.compact = false,
   });
+
+  /// Sideways: the times sit beside the seek bar, the buttons are smaller and
+  /// the gaps tighter, so the controls cover far less of the picture.
+  final bool compact;
 
   /// Full screen in a black band of their own under the picture: no scrim.
   final bool banded;
@@ -884,6 +855,13 @@ class _Controls extends StatelessWidget {
     final max = total.inMilliseconds.toDouble();
     final speedText = '${speed == speed.roundToDouble() ? speed.toInt() : speed}×';
     final over = _over;
+    final seek = _DotSeek(
+      off: over ? _unplayedOnPicture : _unplayed,
+      value: max <= 0 ? 0 : pos.inMilliseconds / max,
+      onSeek: max <= 0 ? null : (f) => onSeek(Duration(milliseconds: (f * max).round())),
+    );
+    final elapsed = formatDuration(pos.inSeconds).isEmpty ? '0:00' : formatDuration(pos.inSeconds);
+    final left = '-${formatDuration((total - pos).inSeconds)}';
     return DecoratedBox(
       // Over the picture: a scrim that reaches 70 % black by the seek row and
       // holds under it, so times and unlit dots read on a bright frame.
@@ -895,30 +873,38 @@ class _Controls extends StatelessWidget {
       child: Padding(
         // Over the picture (full screen) the controls need room for their fade;
         // upright and in a band they sit close, so no gap opens above the seek bar.
-        padding: EdgeInsets.fromLTRB(12, over ? 36 : 8, 12, 18 + MediaQuery.paddingOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(12, compact ? 20 : (over ? 36 : 8), 12, (compact ? 10 : 18) + MediaQuery.paddingOf(context).bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: _DotSeek(
-                off: over ? _unplayedOnPicture : _unplayed,
-                value: max <= 0 ? 0 : pos.inMilliseconds / max,
-                onSeek: max <= 0 ? null : (f) => onSeek(Duration(milliseconds: (f * max).round())),
+            if (compact)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Text(elapsed, style: Txt.dataSmall.copyWith(color: Tone.text)),
+                    const SizedBox(width: 14),
+                    Expanded(child: seek),
+                    const SizedBox(width: 14),
+                    Text(left, style: Txt.dataSmall.copyWith(color: full ? _onPicture : Tone.text2)),
+                  ],
+                ),
+              )
+            else ...[
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: seek),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Text(elapsed, style: Txt.dataSmall.copyWith(color: Tone.text)),
+                    const Spacer(),
+                    Text(left, style: Txt.dataSmall.copyWith(color: full ? _onPicture : Tone.text2)),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Text(formatDuration(pos.inSeconds).isEmpty ? '0:00' : formatDuration(pos.inSeconds), style: Txt.dataSmall.copyWith(color: Tone.text)),
-                  const Spacer(),
-                  Text('-${formatDuration((total - pos).inSeconds)}', style: Txt.dataSmall.copyWith(color: full ? _onPicture : Tone.text2)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
+            ],
+            SizedBox(height: compact ? 2 : 10),
             // Five even slots: speed, back 10 s, play, forward 10 s, then
             // fullscreen (video) or repeat (audio).
             Row(
@@ -932,8 +918,8 @@ class _Controls extends StatelessWidget {
                     onTap: onSpeed,
                     borderRadius: BorderRadius.circular(10),
                     child: Container(
-                      width: 52,
-                      height: 40,
+                      width: compact ? 46 : 52,
+                      height: compact ? 34 : 40,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(10),
@@ -959,8 +945,8 @@ class _Controls extends StatelessWidget {
                     child: InkWell(
                       onTap: onToggle,
                       child: SizedBox.square(
-                        dimension: 64,
-                        child: Center(child: GlyphIcon(playing ? Glyph.pause : Glyph.play, size: 24, color: ready ? Tone.onPrimary : Tone.text.withValues(alpha: 0.4), stroke: 2.6)),
+                        dimension: compact ? 48 : 64,
+                        child: Center(child: GlyphIcon(playing ? Glyph.pause : Glyph.play, size: compact ? 20 : 24, color: ready ? Tone.onPrimary : Tone.text.withValues(alpha: 0.4), stroke: 2.6)),
                       ),
                     ),
                   ),
