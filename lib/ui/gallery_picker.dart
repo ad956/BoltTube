@@ -29,7 +29,14 @@ class GalleryPicker extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => strip
+      ? _build(size)
+      : LayoutBuilder(
+          // Four to a row, filling the width.
+          builder: (context, box) => _build(box.maxWidth.isFinite ? ((box.maxWidth - 3 * 8) / 4).floorToDouble() : size),
+        );
+
+  Widget _build(double size) {
     final picked = post.items.length - off.length;
     final tiles = [
       for (final item in post.items)

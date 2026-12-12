@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,7 +24,15 @@ import 'player.dart';
 import 'sheet.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.state, required this.onOpenQueue, required this.onOpenLibrary, required this.onOpenSettings, this.readClipboard = true, this.initialCopied});
+  const HomeScreen({
+    super.key,
+    required this.state,
+    required this.onOpenQueue,
+    required this.onOpenLibrary,
+    required this.onOpenSettings,
+    this.readClipboard = true,
+    this.initialCopied,
+  });
 
   final AppState state;
   final VoidCallback onOpenQueue;
@@ -165,10 +172,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final active = [...s.active, ...s.records.where((r) => r.state == JobState.paused)];
         final saved = s.saved;
         final failed = s.queueItems.where((r) => r.state == JobState.failed).toList();
-        final finished = _finishedId == null || active.isNotEmpty ? null : saved.where((r) => r.id == _finishedId).firstOrNull;
+        final copied = _copied;
+        // The copied link's "Already saved" card already offers the same file: show it once.
+        final finished = _finishedId == null || active.isNotEmpty || (copied != null && _savedFor(copied)?.id == _finishedId)
+            ? null
+            : saved.where((r) => r.id == _finishedId).firstOrNull;
+        // Recent leaves out the file the card above shows, so no row repeats it.
+        final recent = saved.where((r) => r.id != finished?.id).take(4).toList();
         final storage = s.storage;
         final videos = saved.where((r) => r.kind == MediaKind.video && !r.missing).length;
-        final copied = _copied;
         return ColoredBox(
           color: Tone.page,
           child: CustomScrollView(
@@ -209,9 +221,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   thumb: _copiedInfo == null
                                       ? const ClipRRect(
                                           borderRadius: BorderRadius.all(Radius.circular(6)),
-                                          child: ColoredBox(color: Tone.surface2, child: SizedBox(width: 64, height: 36, child: MatrixScan(height: 36, rows: 4))),
+                                          child: ColoredBox(
+                                            color: Tone.surface2,
+                                            child: SizedBox(width: 64, height: 36, child: MatrixScan(height: 36, rows: 4)),
+                                          ),
                                         )
-                                      : MediaThumb(seed: _copiedInfo!.title, kind: MediaKind.video, url: _copiedInfo!.thumbnail, width: 64, height: 36, radius: 6),
+                                      : MediaThumb(
+                                          seed: _copiedInfo!.title,
+                                          kind: MediaKind.video,
+                                          url: _copiedInfo!.thumbnail,
+                                          width: 64,
+                                          height: 36,
+                                          radius: 6,
+                                        ),
                                   onGet: () => _get(copied),
                                   onDismiss: () => setState(() {
                                     _handled.add(copied);
@@ -225,16 +247,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       const Icon(Icons.ios_share_rounded, size: 15, color: Tone.text3),
                                       const SizedBox(width: 8),
                                       Expanded(
-                                        child: Text('Or tap Share in any app and pick $appName', style: Txt.caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                        child: Text(
+                                          'Or tap Share in any app and pick $appName',
+                                          style: Txt.caption,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ),
                         ),
-                        if (s.engineError != null && s.engineVersion == null) ...[
-                          const SizedBox(height: 12),
-                          _EngineBanner(state: s),
-                        ],
+                        if (s.engineError != null && s.engineVersion == null) ...[const SizedBox(height: 12), _EngineBanner(state: s)],
                       ],
                     ),
                   ),
@@ -257,7 +281,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverToBoxAdapter(child: PassCard(record: active.first, state: s, onTap: widget.onOpenQueue)),
+                  sliver: SliverToBoxAdapter(
+                    child: PassCard(record: active.first, state: s, onTap: widget.onOpenQueue),
+                  ),
                 ),
                 // The rest as compact rows, split by what they are doing.
                 for (final (label, rows) in [
@@ -269,20 +295,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     SliverToBoxAdapter(child: SectionLabel('$label · ${rows.length}')),
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
-                      sliver: SliverList.list(children: [for (final r in rows.take(2)) ActiveRow(record: r, onTap: widget.onOpenQueue)]),
+                      sliver: SliverList.list(
+                        children: [for (final r in rows.take(2)) ActiveRow(record: r, onTap: widget.onOpenQueue)],
+                      ),
                     ),
                   ],
               ] else if (finished != null) ...[
                 const SliverToBoxAdapter(child: SectionLabel('Just saved')),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverToBoxAdapter(child: _DoneCard(record: finished, state: s)),
+                  sliver: SliverToBoxAdapter(
+                    child: _DoneCard(record: finished, state: s),
+                  ),
                 ),
               ] else if (failed.isNotEmpty) ...[
                 const SliverToBoxAdapter(child: SizedBox(height: 22)),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
-                  sliver: SliverToBoxAdapter(child: _FailedCard(failed: failed, state: s, onOpen: widget.onOpenQueue)),
+                  sliver: SliverToBoxAdapter(
+                    child: _FailedCard(failed: failed, state: s, onOpen: widget.onOpenQueue),
+                  ),
                 ),
               ],
               if (saved.isEmpty && active.isEmpty)
@@ -296,23 +328,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 )
               else if (saved.isNotEmpty) ...[
-                SliverToBoxAdapter(
-                  // Closer to a card above than the 28 dp page sections: the
-                  // card already ends in its own 14 dp padding and an edge.
-                  child: SectionLabel('Recent', action: 'See all', onAction: widget.onOpenLibrary, padding: EdgeInsets.fromLTRB(20, active.isNotEmpty || finished != null || failed.isNotEmpty || copied != null ? 14 : 28, 8, 0)),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  sliver: SliverList.list(
-                    children: [for (final r in saved.take(5)) RecentRow(record: r, state: s)],
+                if (recent.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    // Closer to a card above than the 28 dp page sections: the
+                    // card already ends in its own 14 dp padding and an edge.
+                    child: SectionLabel(
+                      'Recent',
+                      action: 'See all',
+                      onAction: widget.onOpenLibrary,
+                      padding: EdgeInsets.fromLTRB(20, active.isNotEmpty || finished != null || failed.isNotEmpty || copied != null ? 14 : 28, 8, 0),
+                    ),
                   ),
-                ),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    sliver: SliverList.list(
+                      children: [for (final r in recent) RecentRow(record: r, state: s)],
+                    ),
+                  ),
+                ],
                 if (videos > 0)
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: _ConvertRow(onTap: () => showPickVideoSheet(context, s)),
-                    ),
+                    padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                    sliver: SliverToBoxAdapter(child: _ConvertRow(onTap: () => showPickVideoSheet(context, s))),
                   ),
               ],
               // The floating bar's height is the body's bottom padding, plus 16.
@@ -357,8 +394,16 @@ class PassCard extends StatelessWidget {
     final stack = large && !waiting;
 
     final hero = _Field(
-      label: paused ? 'PAUSED AT' : waiting ? 'UP NEXT' : 'LEFT',
-      labelColour: paused ? Hue.paused : waiting ? Tone.text3 : Tone.text2,
+      label: paused
+          ? 'PAUSED AT'
+          : waiting
+          ? 'UP NEXT'
+          : 'LEFT',
+      labelColour: paused
+          ? Hue.paused
+          : waiting
+          ? Tone.text3
+          : Tone.text2,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
@@ -382,7 +427,13 @@ class PassCard extends StatelessWidget {
     final showSpeed = running && r.speedBps != null;
     // The thumbnail's colour, muted, on the edge and the dots only. Paused keeps yellow.
     final tint = paused || waiting ? null : state.tints.of(r);
-    final fill = paused ? Blend.paused : waiting ? const [Tone.hairline, Tone.hairline] : tint == null ? Blend.saving : tintBlend(tint);
+    final fill = paused
+        ? Blend.paused
+        : waiting
+        ? const [Tone.hairline, Tone.hairline]
+        : tint == null
+        ? Blend.saving
+        : tintBlend(tint);
     final edge = tint == null ? fill : [for (final c in fill) c.withValues(alpha: 0.7)];
 
     return _Pass(
@@ -401,9 +452,21 @@ class PassCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _TagLine(record: r, dot: paused ? Hue.paused : waiting ? Tone.text3 : Hue.saving),
+                  _TagLine(
+                    record: r,
+                    dot: paused
+                        ? Hue.paused
+                        : waiting
+                        ? Tone.text3
+                        : Hue.saving,
+                  ),
                   const SizedBox(height: 4),
-                  Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    r.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600),
+                  ),
                 ],
               ),
             ),
@@ -417,7 +480,12 @@ class PassCard extends StatelessWidget {
           if (stack) ...[
             hero,
             const SizedBox(height: 12),
-            Row(children: [size, if (showSpeed) ...[const SizedBox(width: 24), speed]]),
+            Row(
+              children: [
+                size,
+                if (showSpeed) ...[const SizedBox(width: 24), speed],
+              ],
+            ),
           ] else
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -431,40 +499,38 @@ class PassCard extends StatelessWidget {
           // Progress rail, then progress words and a round pause control. A
           // waiting item has none of them yet: the half hugs its numbers.
           if (!waiting) ...[
-          const SizedBox(height: 16),
-          finishing
-              ? const MatrixScan(height: 10, rows: 2)
-              : MatrixProgress(value: r.percent / 100, running: running, colors: fill),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      // Paused already shows its percent in the hero, so the footer only gives the size.
-                      if (!paused)
-                        TextSpan(
-                          text: finishing ? statusLine(r) : '${r.percent.round()}%',
-                          style: TextStyle(color: finishing ? Tone.text2 : Hue.saving),
-                        ),
-                      if (got != null && !finishing) TextSpan(text: '${paused ? '' : ' · '}${formatBytes(got)} saved'),
-                    ],
+            const SizedBox(height: 16),
+            finishing ? const MatrixScan(height: 10, rows: 2) : MatrixProgress(value: r.percent / 100, running: running, colors: fill),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        // Paused already shows its percent in the hero, so the footer only gives the size.
+                        if (!paused)
+                          TextSpan(
+                            text: finishing ? statusLine(r) : '${r.percent.round()}%',
+                            style: TextStyle(color: finishing ? Tone.text2 : Hue.saving),
+                          ),
+                        if (got != null && !finishing) TextSpan(text: '${paused ? '' : ' · '}${formatBytes(got)} saved'),
+                      ],
+                    ),
+                    maxLines: 2,
+                    style: Txt.dataSmall.copyWith(color: Tone.text2, fontSize: 12.5),
                   ),
-                  maxLines: 2,
-                  style: Txt.dataSmall.copyWith(color: Tone.text2, fontSize: 12.5),
                 ),
-              ),
-              if (running || paused) ...[
-                const SizedBox(width: 12),
-                _RoundControl(
-                  tooltip: paused ? 'Resume' : 'Pause',
-                  glyph: paused ? Glyph.play : Glyph.pause,
-                  onTap: () => unawaited(paused ? state.resume(r) : state.pause(r)),
-                ),
+                if (running || paused) ...[
+                  const SizedBox(width: 12),
+                  _RoundControl(
+                    tooltip: paused ? 'Resume' : 'Pause',
+                    glyph: paused ? Glyph.play : Glyph.pause,
+                    onTap: () => unawaited(paused ? state.resume(r) : state.pause(r)),
+                  ),
+                ],
               ],
-            ],
-          ),
+            ),
           ],
         ],
       ),
@@ -474,11 +540,14 @@ class PassCard extends StatelessWidget {
 
 /// A 40 dp round button with a 3:1 edge, inside a 48 dp tap target.
 class _RoundControl extends StatelessWidget {
-  const _RoundControl({required this.tooltip, required this.glyph, required this.onTap});
+  const _RoundControl({required this.tooltip, required this.glyph, required this.onTap, this.colour = Tone.text});
 
   final String tooltip;
   final Glyph glyph;
   final VoidCallback onTap;
+
+  /// The glyph's colour; Play on a saved file is mint.
+  final Color colour;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -502,7 +571,7 @@ class _RoundControl extends StatelessWidget {
                 border: Border.all(color: Tone.control),
               ),
               alignment: Alignment.center,
-              child: GlyphIcon(glyph, size: 16, color: Tone.text),
+              child: GlyphIcon(glyph, size: 16, color: colour),
             ),
           ),
         ),
@@ -514,11 +583,10 @@ class _RoundControl extends StatelessWidget {
 /// "● VIMEO · 1080P  VIDEO". The dot is the card's state colour; the kind word
 /// takes the media colour (video sky, audio lilac, converted mint).
 class _TagLine extends StatelessWidget {
-  const _TagLine({required this.record, required this.dot, this.lead});
+  const _TagLine({required this.record, required this.dot});
 
   final DownloadRecord record;
   final Color dot;
-  final String? lead;
 
   @override
   Widget build(BuildContext context) {
@@ -529,27 +597,42 @@ class _TagLine extends StatelessWidget {
     // Mint means done: a conversion still to run names its target in grey
     // ("YOUTUBE · FOR REELS") and says CONVERTED only once the file exists.
     final pending = converted && r.state != JobState.done;
-    final kindColour = converted ? Hue.converted : audio ? Hue.audio : Hue.video;
-    final target = preset == null ? null : preset.id == 'mp4' ? 'MP4' : 'FOR ${preset.label.toUpperCase()}';
+    final kindColour = converted
+        ? Hue.converted
+        : audio
+        ? Hue.audio
+        : Hue.video;
+    final target = preset == null
+        ? null
+        : preset.id == 'mp4'
+        ? 'MP4'
+        : 'FOR ${preset.label.toUpperCase()}';
     return Row(
       children: [
-        Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            [
-              ?lead,
-              _site(r).toUpperCase(),
-              if (pending && target != null) target else if (!audio && !converted && lead == null) r.qualityLabel.toUpperCase(),
-            ].join(' · '),
+            [_site(r).toUpperCase(), if (pending && target != null) target else if (!audio && !converted) r.qualityLabel.toUpperCase()].join(' · '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Txt.tag.copyWith(color: pending ? Tone.text3 : lead == null ? Tone.text2 : dot),
+            style: Txt.tag.copyWith(color: pending ? Tone.text3 : Tone.text2),
           ),
         ),
         if (!pending) ...[
           const SizedBox(width: 8),
-          Text(converted ? 'CONVERTED' : audio ? 'AUDIO' : 'VIDEO', style: Txt.tag.copyWith(color: kindColour)),
+          Text(
+            converted
+                ? 'CONVERTED'
+                : audio
+                ? 'AUDIO'
+                : 'VIDEO',
+            style: Txt.tag.copyWith(color: kindColour),
+          ),
         ],
       ],
     );
@@ -569,27 +652,28 @@ class _Field extends StatelessWidget {
     crossAxisAlignment: end ? CrossAxisAlignment.end : CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     // text2, not text3: these 10.5 sp labels sit on the tinted card.
-    children: [Text(label, style: Txt.tag.copyWith(color: labelColour)), const SizedBox(height: 6), child],
+    children: [
+      Text(label, style: Txt.tag.copyWith(color: labelColour)),
+      const SizedBox(height: 6),
+      child,
+    ],
   );
 }
 
 /// Card with a perforated tear line between two halves, like a boarding pass.
 /// A flat neutral surface; the state shows only as the 2 px top edge.
 class _Pass extends StatelessWidget {
-  const _Pass({required this.top, required this.bottom, this.onTap, required this.colours, this.topHeight});
+  const _Pass({required this.top, required this.bottom, this.onTap, required this.colours});
 
   final Widget top;
   final Widget bottom;
   final VoidCallback? onTap;
   final List<Color> colours;
 
-  /// Height of the top half; by default it fits a tag and two title lines.
-  final double? topHeight;
-
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context);
-    final topH = topHeight ?? [60.0, scale.scale(10.5) * 1.35 + 4 + scale.scale(15) * 1.25 * 2 + 6].reduce((a, b) => a > b ? a : b);
+    final topH = [60.0, scale.scale(10.5) * 1.35 + 4 + scale.scale(15) * 1.25 * 2 + 6].reduce((a, b) => a > b ? a : b);
     final shape = _PassShape(14 + topH + 14 + 7);
     return Material(
       color: Tone.surface1,
@@ -597,13 +681,22 @@ class _Pass extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          Positioned(left: 0, right: 0, top: 0, height: 2, child: DecoratedBox(decoration: BoxDecoration(gradient: Blend.edge(colours)))),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 2,
+            child: DecoratedBox(decoration: BoxDecoration(gradient: Blend.edge(colours))),
+          ),
           InkWell(
             onTap: onTap,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(padding: const EdgeInsets.fromLTRB(14, 14, 6, 14), child: SizedBox(height: topH, child: top)),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 6, 14),
+                  child: SizedBox(height: topH, child: top),
+                ),
                 const SizedBox(height: 14, child: CustomPaint(painter: _TearLine())),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 14), child: bottom),
               ],
@@ -674,6 +767,8 @@ class _TearLine extends CustomPainter {
   bool shouldRepaint(_TearLine old) => false;
 }
 
+/// The download that just landed, as one row: its picture, what it is and
+/// Play. Its thumbnail shows once; Recent below leaves this file out.
 class _DoneCard extends StatelessWidget {
   const _DoneCard({required this.record, required this.state});
 
@@ -683,51 +778,65 @@ class _DoneCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = record;
-    final scale = MediaQuery.textScalerOf(context);
-    return _Pass(
-      onTap: () => openPlayer(context, state, r),
-      colours: Blend.done,
-      // Tall enough for the badge and two lines of title, no taller.
-      topHeight: [56.0, scale.scale(10.5) * 1.35 + 6 + scale.scale(17) * 1.25 * 2].reduce(max),
-      top: Row(
-        children: [
-          const DotBadge(state: DotState.done, size: 56),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _TagLine(record: r, lead: 'SAVED', dot: Hue.done),
-                const SizedBox(height: 6),
-                Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600, fontSize: 17)),
-              ],
-            ),
-          ),
-        ],
+    return Material(
+      color: Tone.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Corner.card),
+        side: BorderSide(color: Hue.done.withValues(alpha: 0.35)),
       ),
-      bottom: Row(
-        children: [
-          MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 96, height: 54, radius: Corner.thumb),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(formatBytes(r.sizeBytes), style: Txt.dataLarge.copyWith(fontSize: 17)),
-                const SizedBox(height: 2),
-                Text(r.kind == MediaKind.audio ? 'In your music app' : 'In your gallery', style: Txt.caption.copyWith(color: Tone.text2)),
-              ],
-            ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => openPlayer(context, state, r),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Stack(
+                children: [
+                  MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 112, height: 63, radius: Corner.thumb),
+                  Positioned(
+                    left: 5,
+                    bottom: 5,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: const BoxDecoration(color: Hue.done, shape: BoxShape.circle),
+                      child: const Center(child: GlyphIcon(Glyph.check, size: 12, color: Tone.onPrimary, stroke: 2.4)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      r.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      joinFacts([formatBytes(r.sizeBytes), _site(r)]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Txt.dataSmall.copyWith(color: Tone.text2),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _RoundControl(
+                tooltip: r.kind == MediaKind.image ? 'Open' : 'Play',
+                glyph: Glyph.play,
+                colour: Hue.done,
+                onTap: () => openPlayer(context, state, r),
+              ),
+            ],
           ),
-          SecondaryButton(
-            label: 'Play',
-            expand: false,
-            height: 44,
-            leading: const GlyphIcon(Glyph.play, size: 16, color: Tone.mint),
-            onTap: () => openPlayer(context, state, r),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -753,7 +862,13 @@ class _FailedCard extends StatelessWidget {
         ),
         child: Stack(
           children: [
-            Positioned(left: 0, right: 0, top: 0, height: 2, child: DecoratedBox(decoration: BoxDecoration(gradient: Blend.edge(Blend.failed)))),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 2,
+              child: DecoratedBox(decoration: BoxDecoration(gradient: Blend.edge(Blend.failed))),
+            ),
             Padding(
               padding: const EdgeInsets.all(12),
               child: Row(
@@ -769,7 +884,12 @@ class _FailedCard extends StatelessWidget {
                           style: Txt.rowTitle.copyWith(fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 2),
-                        Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.caption.copyWith(color: Tone.error)),
+                        Text(
+                          r.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Txt.caption.copyWith(color: Tone.error),
+                        ),
                       ],
                     ),
                   ),
@@ -797,7 +917,10 @@ class _EmptyHome extends StatelessWidget {
         // The same drawing as onboarding page 1.
         DotArt(DotScene.inbox, width: 300),
         SizedBox(height: 18),
-        Text('Nothing saved yet', style: TextStyle(fontFamily: fontUi, fontSize: 19, fontWeight: FontWeight.w600, color: Tone.text)),
+        Text(
+          'Nothing saved yet',
+          style: TextStyle(fontFamily: fontUi, fontSize: 19, fontWeight: FontWeight.w600, color: Tone.text),
+        ),
         SizedBox(height: 6),
         Text(
           'Copy a video link in any app, then paste it above. Videos go to your gallery, songs to your music app.',
@@ -825,7 +948,11 @@ class _Tip extends StatelessWidget {
     children: [
       Padding(
         padding: EdgeInsets.only(top: MediaQuery.textScalerOf(context).scale(14) * 0.7 - 2),
-        child: Container(width: 4, height: 4, decoration: BoxDecoration(color: Tone.text3, borderRadius: BorderRadius.circular(1))),
+        child: Container(
+          width: 4,
+          height: 4,
+          decoration: BoxDecoration(color: Tone.text3, borderRadius: BorderRadius.circular(1)),
+        ),
       ),
       const SizedBox(width: 12),
       Expanded(child: Text(text, style: Txt.body)),
@@ -833,45 +960,30 @@ class _Tip extends StatelessWidget {
   );
 }
 
+/// A quiet link under Recent, not another card.
 class _ConvertRow extends StatelessWidget {
   const _ConvertRow({required this.onTap});
 
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Tone.surface1,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(Corner.field),
-      side: const BorderSide(color: Tone.hairline),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: Tone.surface3, borderRadius: BorderRadius.circular(10)),
-              child: const Center(child: GlyphIcon(Glyph.convert, size: 17, color: Tone.text, stroke: 1.9)),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Convert for Reels or Status', style: Txt.rowTitle),
-                  SizedBox(height: 2),
-                  Text('Make a saved video fit Instagram or WhatsApp', style: Txt.caption),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded, color: Tone.text3),
-          ],
-        ),
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(Corner.field),
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 64,
+            child: Center(child: GlyphIcon(Glyph.convert, size: 18, color: Tone.text2, stroke: 1.9)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text('Convert a video for Reels or Status', style: Txt.label.copyWith(color: Tone.text2)),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: Tone.text3, size: 20),
+        ],
       ),
     ),
   );
@@ -896,7 +1008,10 @@ class _EngineBanner extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Engine not ready', style: Txt.label.copyWith(color: Tone.error, fontWeight: FontWeight.w600)),
+              Text(
+                'Engine not ready',
+                style: Txt.label.copyWith(color: Tone.error, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 2),
               Text(state.engineError!.message, style: Txt.caption, maxLines: 2, overflow: TextOverflow.ellipsis),
             ],
@@ -954,7 +1069,12 @@ class RecentRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(color: r.missing ? Tone.text3 : Tone.text)),
+                  Text(
+                    r.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Txt.rowTitle.copyWith(color: r.missing ? Tone.text3 : Tone.text),
+                  ),
                   const SizedBox(height: 3),
                   if (r.missing)
                     Text('Missing · tap to remove', style: Txt.dataSmall.copyWith(color: Hue.failed))
@@ -964,7 +1084,11 @@ class RecentRow extends StatelessWidget {
                     Text.rich(
                       TextSpan(
                         children: [
-                          if (quality.isNotEmpty) TextSpan(text: '$quality  ', style: TextStyle(color: audio ? Hue.audio : Hue.video)),
+                          if (quality.isNotEmpty)
+                            TextSpan(
+                              text: '$quality  ',
+                              style: TextStyle(color: audio ? Hue.audio : Hue.video),
+                            ),
                           TextSpan(
                             text: joinFacts([
                               if (audio) formatDuration(r.durationSec),
@@ -1026,7 +1150,9 @@ class ActiveRow extends StatelessWidget {
                     // Beside a control the speed goes, so the time left is never cut.
                     running && trailing != null
                         ? ['${r.percent.round()}%', formatEta(r.etaSec)].where((s) => s.isNotEmpty).join(' · ')
-                        : running ? statusLine(r) : [stateLabel(r), r.qualityLabel, if (r.expectedBytes != null) formatBytes(r.expectedBytes)].join(' · '),
+                        : running
+                        ? statusLine(r)
+                        : [stateLabel(r), r.qualityLabel, if (r.expectedBytes != null) formatBytes(r.expectedBytes)].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Txt.dataSmall,

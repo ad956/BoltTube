@@ -1,7 +1,7 @@
 import 'package:bolttube/bridge/engine.dart';
 import 'package:bolttube/core/errors.dart';
-import 'package:bolttube/data/models.dart';
 import 'package:bolttube/ui/gallery_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,10 +10,25 @@ import 'support/fake_engine.dart';
 const _post = 'https://www.instagram.com/p/abc123/';
 
 List<dynamic> _carousel() => [
-  [2, {'category': 'instagram', 'username': 'aex_smooth', 'description': 'Weekend\nmore text'}],
-  [3, 'https://cdn.example/1.jpg', {'category': 'instagram', 'username': 'aex_smooth', 'description': 'Weekend\nmore text', 'extension': 'jpg'}],
-  [3, 'https://cdn.example/2.mp4', {'category': 'instagram', 'username': 'aex_smooth', 'extension': 'mp4'}],
-  [3, 'https://cdn.example/3.jpg', {'category': 'instagram', 'username': 'aex_smooth', 'extension': 'jpg'}],
+  [
+    2,
+    {'category': 'instagram', 'username': 'aex_smooth', 'description': 'Weekend\nmore text'},
+  ],
+  [
+    3,
+    'https://cdn.example/1.jpg',
+    {'category': 'instagram', 'username': 'aex_smooth', 'description': 'Weekend\nmore text', 'extension': 'jpg'},
+  ],
+  [
+    3,
+    'https://cdn.example/2.mp4',
+    {'category': 'instagram', 'username': 'aex_smooth', 'extension': 'mp4'},
+  ],
+  [
+    3,
+    'https://cdn.example/3.jpg',
+    {'category': 'instagram', 'username': 'aex_smooth', 'extension': 'jpg'},
+  ],
 ];
 
 void main() {
@@ -31,9 +46,15 @@ void main() {
     });
 
     test('a post with no files reads as nothing', () {
-      expect(GalleryPost.fromMessages([
-        [2, {'category': 'instagram'}],
-      ]), isNull);
+      expect(
+        GalleryPost.fromMessages([
+          [
+            2,
+            {'category': 'instagram'},
+          ],
+        ]),
+        isNull,
+      );
     });
 
     test('an Instagram post is read for its photos first', () async {
@@ -43,14 +64,17 @@ void main() {
     });
 
     test('a link with no video falls back to its photos', () async {
-      final api = FakeEngineApi(infoError: PlatformException(code: 'engine', message: 'ERROR: There is no video in this post'))
-        ..gallery = _carousel();
+      final api = FakeEngineApi(
+        infoError: PlatformException(code: 'engine', message: 'ERROR: There is no video in this post'),
+      )..gallery = _carousel();
       final info = await Engine(api: api).fetchInfo('https://x.com/someone/status/1');
       expect(info.gallery, isNotNull);
     });
 
     test('a link with neither keeps the video error', () async {
-      final api = FakeEngineApi(infoError: PlatformException(code: 'engine', message: 'ERROR: Unsupported URL'));
+      final api = FakeEngineApi(
+        infoError: PlatformException(code: 'engine', message: 'ERROR: Unsupported URL'),
+      );
       expect(() => Engine(api: api).fetchInfo('https://example.com/a'), throwsA(isA<EngineError>()));
     });
 
@@ -73,5 +97,20 @@ void main() {
       final one = GalleryPost.fromMessages([_carousel()[1]])!;
       expect(galleryButtonLabel(one, {}), 'Save photo');
     });
+  });
+
+  testWidgets('every file starts picked, and a tap leaves one out', (tester) async {
+    final post = GalleryPost.fromMessages(_carousel())!;
+    Set<int>? changed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GalleryPicker(post: post, off: const {}, onChanged: (v) => changed = v),
+        ),
+      ),
+    );
+    expect(find.text('3 of 3 picked'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Clip 2'));
+    expect(changed, {2});
   });
 }
