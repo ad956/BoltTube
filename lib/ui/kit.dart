@@ -266,6 +266,8 @@ class Segmented<T> extends StatelessWidget {
   final T value;
   final ValueChanged<T> onChanged;
 
+  bool get _tight => items.length >= 4;
+
   @override
   Widget build(BuildContext context) => Container(
     height: 48,
@@ -292,26 +294,33 @@ class Segmented<T> extends StatelessWidget {
                   duration: const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(color: v == value ? Tone.surface3 : const Color(0x00212126), borderRadius: BorderRadius.circular(Corner.field - 3)),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (glyph != null) ...[
-                        GlyphIcon(glyph, size: 16, color: v == value ? tints[v] ?? Tone.text : Tone.text3, stroke: 1.8),
-                        const SizedBox(width: 8),
-                      ],
-                      Text(
-                        label,
-                        style: Txt.label.copyWith(
-                          fontSize: 14,
-                          color: !enabled
-                              ? Tone.text3.withValues(alpha: 0.5)
-                              : v == value
-                              ? Tone.text
-                              : Tone.text2,
-                          fontWeight: v == value ? FontWeight.w600 : FontWeight.w500,
+                  // Four or more segments get a smaller icon, gap and label, and
+                  // shrink to fit if needed, so every segment sits evenly.
+                  padding: EdgeInsets.symmetric(horizontal: _tight ? 6 : 0),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (glyph != null) ...[
+                          GlyphIcon(glyph, size: _tight ? 14 : 16, color: v == value ? tints[v] ?? Tone.text : Tone.text3, stroke: 1.8),
+                          SizedBox(width: _tight ? 5 : 8),
+                        ],
+                        Text(
+                          _tight ? label.replaceAll('  ', ' ') : label,
+                          maxLines: 1,
+                          style: Txt.label.copyWith(
+                            fontSize: _tight ? 13 : 14,
+                            color: !enabled
+                                ? Tone.text3.withValues(alpha: 0.5)
+                                : v == value
+                                ? Tone.text
+                                : Tone.text2,
+                            fontWeight: v == value ? FontWeight.w600 : FontWeight.w500,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

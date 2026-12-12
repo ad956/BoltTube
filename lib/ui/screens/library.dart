@@ -168,10 +168,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             (_Filter.video, all.isEmpty ? 'Video' : 'Video  ${_count(MediaKind.video)}', Glyph.film, true),
                             (_Filter.audio, all.isEmpty ? 'Audio' : 'Audio  ${_count(MediaKind.audio)}', Glyph.music, true),
                             // Only once there are photos, so the tab never sits empty.
-                            if (all.any((r) => r.kind == MediaKind.image)) (_Filter.photos, 'Photos  ${_count(MediaKind.image)}', null, true),
+                            if (all.any((r) => r.kind == MediaKind.image)) (_Filter.photos, 'Photos  ${_count(MediaKind.image)}', Glyph.photo, true),
                           ],
                           value: _filter,
-                          tints: const {_Filter.video: Hue.video, _Filter.audio: Hue.audio},
+                          tints: const {_Filter.video: Hue.video, _Filter.audio: Hue.audio, _Filter.photos: Hue.converted},
                           onChanged: (f) => setState(() => _filter = f),
                         ),
                       ),

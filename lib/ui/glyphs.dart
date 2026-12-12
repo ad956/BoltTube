@@ -6,7 +6,7 @@ import '../core/theme.dart';
 import 'fx.dart';
 
 /// BoltTube's own icons, drawn as strokes on a 24-unit grid so they scale cleanly.
-enum Glyph { download, check, link, plus, film, music, gear, pause, play, retry, close, queue, library, home, wifi, convert, lanes }
+enum Glyph { download, check, link, plus, film, music, photo, gear, pause, play, retry, close, queue, library, home, wifi, convert, lanes }
 
 class GlyphIcon extends StatelessWidget {
   const GlyphIcon(this.glyph, {super.key, this.size = 22, this.color = Palette.text, this.stroke = 2, this.duo = false});
@@ -89,6 +89,11 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawPath(path(const [Offset(9, 5.5), Offset(18, 4), Offset(18, 15)]), p);
         canvas.drawCircle(const Offset(6.8, 17.2), 2.4, fill);
         canvas.drawCircle(const Offset(15.8, 15.2), 2.4, fill);
+      case Glyph.photo:
+        // A framed picture: a hill and a small sun, drawn like film and music.
+        canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3.5, 4.5, 17, 15), const Radius.circular(2.5)), p);
+        canvas.drawPath(path(const [Offset(3.5, 17), Offset(9.5, 11.5), Offset(14, 15.5), Offset(16.5, 13.5), Offset(20.5, 17)]), p);
+        canvas.drawCircle(const Offset(15.5, 8.8), 1.6, fill);
       case Glyph.gear:
         canvas.drawCircle(const Offset(12, 12), 6.5, soft);
         canvas.drawCircle(const Offset(12, 12), 3, p);
