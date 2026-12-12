@@ -77,14 +77,25 @@ class AppState extends ChangeNotifier {
     // Each step stands alone: a link, a job list or a file check that fails
     // must not keep the engine from starting, or Home says "Engine not ready"
     // about an engine that was never asked to start.
-    try {
-      incomingUrl ??= await engine.takePendingSharedUrl();
-      notifyListeners();
-    } catch (_) {}
+    await takeSharedLink();
     await reconcile();
     unawaited(engine.setParallel(settings.parallel).catchError((Object _) {}));
     unawaited(refreshFiles());
     await retryEngine();
+  }
+
+  /// Picks up a link shared to the app. The app can start in the background
+  /// (its media controls) before any screen is open; there the ask fails and
+  /// the link would wait unseen. So it is asked again each time the app comes
+  /// to the front, and once the engine starts.
+  Future<void> takeSharedLink() async {
+    try {
+      final url = await engine.takePendingSharedUrl();
+      if (url != null && incomingUrl == null) {
+        incomingUrl = url;
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void>? _starting;
@@ -107,6 +118,7 @@ class AppState extends ChangeNotifier {
       engineError = mapEngineError('$e');
     }
     notifyListeners();
+    if (engineError == null) await takeSharedLink();
   }
 
   bool _reconciling = false;
@@ -357,8 +369,7 @@ class AppState extends ChangeNotifier {
       height: preset == null ? option.frameHeight : null,
     );
     records.insert(0, record);
-    if (settings.rememberPerSite) settings.sitePrefs[site] = option.key;
-    _saveSettings();
+    if (settings.rememberPerSite) updateSettings((s) => s.sitePrefs[site] = option.key);
     _save();
     if (fromShareCard) {
       await _sendToInbox([record]);
@@ -567,10 +578,39 @@ class AppState extends ChangeNotifier {
 
   void takeIncomingUrl() => incomingUrl = null;
 
+  /// Saves one change, made to what is saved rather than writing this copy's
+  /// whole settings back. The share card runs its own copy, read when it
+  /// opened: a whole copy written back put every setting changed since then
+  /// back to its old value. The write goes out at once, since the card closes
+  /// right after a tap.
   void updateSettings(void Function(AppSettings s) change) {
     change(settings);
-    _saveSettings();
+    final saved = _readSettings() ?? AppSettings.fromJson(settings.toJson());
+    change(saved);
+    prefs.setString(_settingsKey, jsonEncode(saved.toJson()));
     notifyListeners();
+  }
+
+  AppSettings? _readSettings() {
+    final raw = prefs.getString(_settingsKey);
+    if (raw == null) return null;
+    try {
+      return AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Takes settings the share card saved while this copy ran.
+  Future<void> reloadSettings() async {
+    try {
+      await prefs.reload();
+    } catch (_) {}
+    final saved = _readSettings();
+    if (saved != null && jsonEncode(saved.toJson()) != jsonEncode(settings.toJson())) {
+      settings = saved;
+      notifyListeners();
+    }
   }
 
   void clearRememberedChoices() => updateSettings((s) => s.sitePrefs.clear());
@@ -594,7 +634,6 @@ class AppState extends ChangeNotifier {
 
   void _save() => prefs.setString(_recordsKey, jsonEncode(records.map((r) => r.toJson()).toList()));
 
-  void _saveSettings() => prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
 
   Future<void> _cacheThumb(DownloadRecord r) async {
     if (!cacheThumbnails || r.thumbUrl == null || r.thumbPath != null) return;

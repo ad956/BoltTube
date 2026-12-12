@@ -135,7 +135,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 _Row(
                   glyph: Glyph.lanes,
-                  title: 'At the same time',
+                  title: 'Downloads at once',
                   detail: 'Fewer is gentler on older phones',
                   below: _Slots(value: st.parallel, onChanged: (n) => unawaited(state.setParallel(n))),
                 ),
@@ -502,6 +502,8 @@ class _Row extends StatelessWidget {
     final row = Padding(
       padding: EdgeInsets.fromLTRB(14, 12, isSwitch ? 8 : 10, 12),
       child: Row(
+        // A row with a control under its title keeps its icon by the title.
+        crossAxisAlignment: below != null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
         children: [
           _Lead(glyph: glyph, icon: icon, colour: colour),
           const SizedBox(width: 16),
@@ -569,7 +571,12 @@ class _StorageRow extends StatelessWidget {
             spacing: 14,
             runSpacing: 4,
             children: [
-              for (final (c, t) in [(Hue.video, 'Video ${formatBytes(video)}'), (Hue.audio, 'Audio ${formatBytes(audio)}'), (Tone.text3, 'Other apps')])
+              // A size only once there is one: "Video Size unknown" read as a fault.
+              for (final (c, t) in [
+                (Hue.video, video > 0 ? 'Video ${formatBytes(video)}' : 'Video'),
+                (Hue.audio, audio > 0 ? 'Audio ${formatBytes(audio)}' : 'Audio'),
+                (Tone.text3, 'Other apps'),
+              ])
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

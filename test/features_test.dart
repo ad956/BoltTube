@@ -210,4 +210,34 @@ void main() {
 
     test('on by default', () => expect(AppSettings().haptics, isTrue));
   });
+
+  group('settings saved by two copies of the app', () {
+    test('a change in one copy survives a save from a copy read earlier', () async {
+      final app = await fakeState();
+      // The share card read the settings when it opened, before the change below.
+      final card = AppState(engine: Engine(api: FakeEngineApi()), prefs: app.prefs, cacheThumbnails: false, haptics: SilentHaptics());
+      await card.load();
+
+      app.updateSettings((s) => s.defaultHeight = 720);
+      await pumpEventQueue();
+      card.rememberShareChoice('instagram', ShareChoice.choose);
+      await pumpEventQueue();
+
+      final reopened = AppState(engine: Engine(api: FakeEngineApi()), prefs: app.prefs, cacheThumbnails: false, haptics: SilentHaptics());
+      await reopened.load();
+      expect(reopened.settings.defaultHeight, 720);
+      expect(reopened.settings.shareChoices['instagram'], 'choose');
+    });
+
+    test('coming back to the app takes what the other copy saved', () async {
+      final app = await fakeState();
+      final card = AppState(engine: Engine(api: FakeEngineApi()), prefs: app.prefs, cacheThumbnails: false, haptics: SilentHaptics());
+      await card.load();
+      card.rememberShareChoice('instagram', ShareChoice.best);
+      await pumpEventQueue();
+      expect(app.settings.shareChoices['instagram'], isNull);
+      await app.reloadSettings();
+      expect(app.settings.shareChoices['instagram'], 'best');
+    });
+  });
 }
