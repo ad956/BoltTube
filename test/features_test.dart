@@ -200,7 +200,7 @@ void main() {
       final state = await fakeState(api: api, haptics: buzz);
       final info = MediaInfo.fromJson(sampleInfo());
       final r = await state.startDownload(info, audioOptions(info.formats, info.durationSec).first);
-      state.engine.onJobUpdate(JobUpdate(jobId: r.id, state: JobState.done, percent: 100));
+      state.engine.onJobUpdate(JobUpdate(jobId: r.id, state: JobState.done, percent: 100, mediaUri: 'content://media/external/audio/media/1'));
       await Future<void>.delayed(Duration.zero);
       expect(buzz.log, ['start', 'saved']);
 

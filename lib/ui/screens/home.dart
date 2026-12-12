@@ -97,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // Jobs may have moved while the app was in the background.
     unawaited(s.reconcile());
     // A start that failed (often while the app was in the background) gets another go.
-    if (s.engineVersion == null && s.engineError != null) unawaited(s.retryEngine());
+    if (s.engineError != null) unawaited(s.retryEngine());
     // A link shared while the app ran with no screen open waits until now.
     unawaited(s.takeSharedLink());
     unawaited(s.reloadSettings());

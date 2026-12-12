@@ -2,6 +2,10 @@ import 'package:flutter/foundation.dart';
 
 import '../bridge/engine.dart';
 
+/// Why a row that said "done" with no file became a retry. Matches NO_FILE in
+/// android/.../bridge/EngineApiImpl.kt.
+const noFileError = 'The download ended without saving a file';
+
 /// One download, from the moment it is queued until it is deleted from the library.
 class DownloadRecord {
   DownloadRecord({
@@ -161,6 +165,15 @@ class DownloadRecord {
     folder = u.folder ?? folder;
     sizeBytes = u.sizeBytes ?? sizeBytes;
     if (u.state == JobState.done) {
+      if (mediaUri == null) {
+        // Saved means a file to open. "Done" with none saved nothing (an older
+        // build could report a skipped run that way): offer a retry instead of
+        // a Library row that only says the file is gone.
+        state = JobState.failed;
+        error = noFileError;
+        percent = 0;
+        return;
+      }
       percent = 100;
       finishedAt ??= DateTime.now();
     }

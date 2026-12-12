@@ -123,11 +123,16 @@ def _keep(url, cache, files):
         now = time.time()
         for name in os.listdir(cache):
             old = os.path.join(cache, name)
-            if name.startswith('post-') and now - os.path.getmtime(old) > _KEEP_S:
-                os.remove(old)
-        with open(path + '.tmp', 'w', encoding='utf-8') as f:
+            try:
+                if name.startswith('post-') and now - os.path.getmtime(old) > _KEEP_S:
+                    os.remove(old)
+            except OSError:
+                pass  # Another item of the same post, saving at the same time, got there first.
+        # Items of one post save side by side: each writes its own temporary file.
+        tmp = f'{path}.{os.getpid()}.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(files, f)
-        os.replace(path + '.tmp', path)
+        os.replace(tmp, path)
     except OSError:
         pass
 
