@@ -174,12 +174,18 @@ class AppState extends ChangeNotifier {
     checkingFiles = true;
     notifyListeners();
     try {
-      for (final r in records.where((r) => r.isDone && r.mediaUri != null)) {
+      // A few checks at a time: one by one took seconds on a long Library.
+      Future<void> check(DownloadRecord r) async {
         try {
           r.missing = !await engine.fileExists(r.mediaUri!);
         } catch (_) {
           // Unknown is not missing: keep the row playable and check again next time.
         }
+      }
+
+      final done = records.where((r) => r.isDone && r.mediaUri != null).toList();
+      for (var i = 0; i < done.length; i += 8) {
+        await Future.wait([for (final r in done.skip(i).take(8)) check(r)]);
       }
       try {
         storage = await engine.storage();
@@ -370,9 +376,12 @@ class AppState extends ChangeNotifier {
     );
     records.insert(0, record);
     if (settings.rememberPerSite) updateSettings((s) => s.sitePrefs[site] = option.key);
-    _save();
+    // The card's list was read when it opened: writing it back would undo what
+    // the app changed since (a delete, a finished job). Its rows go by the inbox.
     if (fromShareCard) {
       await _sendToInbox([record]);
+    } else {
+      _save();
     }
     notifyListeners();
     await engine.enqueue(record.toSpec());
@@ -411,9 +420,10 @@ class AppState extends ChangeNotifier {
         ),
     ];
     records.insertAll(0, made);
-    _save();
     if (fromShareCard) {
       await _sendToInbox(made);
+    } else {
+      _save();
     }
     notifyListeners();
     for (final r in made) {
