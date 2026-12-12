@@ -73,12 +73,18 @@ class MediaInfo {
 
 /// One file of a post, as gallery-dl lists it.
 class GalleryItem {
-  const GalleryItem({required this.index, required this.url, required this.extension});
+  const GalleryItem({required this.index, required this.url, required this.extension, this.preview});
 
   /// Its place in the post, from 1: what `--range` asks gallery-dl for.
   final int index;
   final String url;
   final String extension;
+
+  /// A still of this item, where the site gives one (a clip's own cover).
+  final String? preview;
+
+  /// What to show for it: a photo is its own still; a clip shows its cover.
+  String? get still => isVideo ? preview : url;
 
   static const _videoExtensions = {'mp4', 'webm', 'mov', 'm4v', 'mkv', 'gif'};
 
@@ -110,7 +116,9 @@ class GalleryPost {
       first ??= meta;
       final url = m[1] as String;
       final ext = (meta['extension'] as String?) ?? Uri.tryParse(url)?.pathSegments.lastOrNull?.split('.').lastOrNull ?? '';
-      items.add(GalleryItem(index: items.length + 1, url: url, extension: ext));
+      // Instagram names each item's still display_url; other sites, thumbnail.
+      final preview = [meta['display_url'], meta['thumbnail']].whereType<String>().where((u) => u.startsWith('http')).firstOrNull;
+      items.add(GalleryItem(index: items.length + 1, url: url, extension: ext, preview: preview));
     }
     if (items.isEmpty || first == null) return null;
     final user = first['username'] ?? first['fullname'] ?? (first['author'] is Map ? (first['author'] as Map)['name'] : first['author']) ?? (first['user'] is Map ? (first['user'] as Map)['name'] : null);

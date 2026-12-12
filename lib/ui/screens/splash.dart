@@ -16,27 +16,38 @@ import '../matrix.dart';
 ///   0.65-0.90  a bright strike runs down it, top to tip (linear)
 ///   0.90-1.10  the bolt is chalk; 8 rays of dots burst out and fade
 ///   1.05-1.45  the colour settles back (ease-in-out); the mint tip pops in last
-///   1.45-1.90  the one move: the bolt grows to rest and rises while "BoltTube"
-///              fades in under it (from 1.55), then holds until 2.40 and Home
+///   1.45-1.90  the one move: the bolt grows to rest and rises while the name
+///              lights under it in the bolt's own dots, left to right in lilac
+///              to sky (1.55-2.00), then holds until 2.40 and Home
 ///
-/// A tap skips; under reduced motion the last frame shows at once.
+/// The first launch plays it all; later launches run the same story twice as
+/// fast ([quick]). A tap skips; under reduced motion the last frame shows at once.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, required this.onDone, this.progress});
+  const SplashScreen({super.key, required this.onDone, this.progress, this.quick = false});
 
   final VoidCallback onDone;
 
   /// For previews: freezes the animation at this many seconds in.
   final double? progress;
 
-  /// The whole run, in seconds.
+  /// Every launch after the first: the whole run in [quickLength] seconds.
+  final bool quick;
+
+  /// The whole run, in seconds of the story above.
   static const length = 2.4;
+
+  /// How long the quick run takes, in real seconds.
+  static const quickLength = 1.2;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  late final _c = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: ((widget.quick ? SplashScreen.quickLength : SplashScreen.length) * 1000).round()),
+  );
   bool _started = false;
   bool _done = false;
 
@@ -85,27 +96,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             builder: (context, _) {
               final s = _c.value * SplashScreen.length;
               final size = MediaQuery.sizeOf(context);
-              final word = Curves.easeOutCubic.transform(((s - 1.55) / 0.35).clamp(0.0, 1.0));
               final pitch = SplashPainter.pitchAt(s);
               final boltBottom = size.height * SplashPainter.centreAt(s) + pitch * boltRows / 2;
+              // The name, in dots a little finer than the bolt's, as wide as fits.
+              final wordPitch = min(SplashPainter.restPitch * 0.62, (size.width - 48) / Wordmark.cols);
               return Stack(
                 children: [
                   Positioned.fill(child: CustomPaint(painter: SplashPainter(s: s))),
                   Positioned(
-                    left: 24,
-                    right: 24,
+                    left: 0,
+                    right: 0,
                     top: boltBottom + 36,
-                    child: Opacity(
-                      opacity: word,
-                      child: Transform.translate(
-                        offset: Offset(0, 8 * (1 - word)),
-                        child: Text(
-                          appName,
-                          textAlign: TextAlign.center,
-                          style: Txt.title.copyWith(fontSize: 36, letterSpacing: -0.8),
-                        ),
-                      ),
-                    ),
+                    height: wordPitch * Wordmark.rows,
+                    child: CustomPaint(painter: Wordmark(reveal: Wordmark.revealAt(s), pitch: wordPitch)),
                   ),
                 ],
               );
@@ -229,4 +232,63 @@ class SplashPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SplashPainter old) => old.s != s;
+}
+
+/// "BoltTube" in the bolt's dots: 7 rows, lit column by column left to right,
+/// each dot coming up from dim to its colour on a lilac to sky sweep.
+class Wordmark extends CustomPainter {
+  Wordmark({required this.reveal, required this.pitch});
+
+  /// 0 nothing lit, 1 every column lit; a column fades in over a short span.
+  final double reveal;
+  final double pitch;
+
+  /// The name lights from 1.55 s to 2.00 s, as the bolt settles.
+  static double revealAt(double s) => ((s - 1.55) / 0.45).clamp(0.0, 1.0);
+
+  static const rows = 7;
+
+  static const _glyphs = <List<String>>[
+    ['11110', '10001', '10001', '11110', '10001', '10001', '11110'], // B
+    ['00000', '00000', '01110', '10001', '10001', '10001', '01110'], // o
+    ['110', '010', '010', '010', '010', '010', '111'], // l
+    ['0100', '0100', '1111', '0100', '0100', '0100', '0011'], // t
+    ['11111', '00100', '00100', '00100', '00100', '00100', '00100'], // T
+    ['00000', '00000', '10001', '10001', '10001', '10011', '01101'], // u
+    ['10000', '10000', '10110', '11001', '10001', '10001', '11110'], // b
+    ['00000', '00000', '01110', '10001', '11111', '10000', '01110'], // e
+  ];
+
+  /// Every column, with one empty column between letters.
+  static final int cols = _glyphs.fold(0, (n, g) => n + g[0].length) + _glyphs.length - 1;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (reveal <= 0) return;
+    final width = cols * pitch;
+    final ox = (size.width - width) / 2;
+    final p = Paint();
+    // Each column takes a fifth of the run to come up, so the front is soft.
+    const span = 0.2;
+    var x0 = 0;
+    for (final g in _glyphs) {
+      for (var x = 0; x < g[0].length; x++) {
+        final col = x0 + x;
+        final start = (1 - span) * col / (cols - 1);
+        final t = Curves.easeOutCubic.transform(((reveal - start) / span).clamp(0.0, 1.0));
+        if (t <= 0) continue;
+        final tint = Color.lerp(Tone.accent, Tone.sky, col / (cols - 1))!;
+        // Up through chalk to the colour, as the bolt does after its strike.
+        p.color = Color.lerp(Color.lerp(Tone.page, Tone.chalk, 0.5)!, tint, t)!.withValues(alpha: min(1, t * 2));
+        for (var y = 0; y < rows; y++) {
+          if (g[y][x] != '1') continue;
+          canvas.drawCircle(Offset(ox + (col + 0.5) * pitch, (y + 0.5) * pitch), pitch * 0.47 * (0.85 + 0.15 * t), p);
+        }
+      }
+      x0 += g[0].length + 1;
+    }
+  }
+
+  @override
+  bool shouldRepaint(Wordmark old) => old.reveal != reveal || old.pitch != pitch;
 }

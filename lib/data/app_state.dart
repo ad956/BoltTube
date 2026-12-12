@@ -53,6 +53,7 @@ class AppState extends ChangeNotifier {
 
   static const _releaseKey = 'app_release';
   static const _releaseCheckedKey = 'app_release_checked';
+  static const _splashSeenKey = 'splash_seen';
   static const _releaseSeenKey = 'app_release_seen';
 
   /// Where the newest release is read from; tests swap it.
@@ -62,6 +63,12 @@ class AppState extends ChangeNotifier {
   AppRelease? appUpdate;
 
   /// A newer version that Settings has not shown yet: the Settings tab gets a dot.
+  /// The full splash plays on the first launch only; later launches get the quick one.
+  bool get splashSeen => prefs.getBool(_splashSeenKey) ?? false;
+  void markSplashSeen() {
+    if (!splashSeen) unawaited(prefs.setBool(_splashSeenKey, true));
+  }
+
   bool get updateUnseen => appUpdate != null && prefs.getString(_releaseSeenKey) != appUpdate!.tag;
 
   void markUpdateSeen() {
@@ -478,7 +485,7 @@ class AppState extends ChangeNotifier {
           // A microsecond apart, so the list keeps the post's order.
           createdAt: now.add(Duration(microseconds: n - item.index)),
           uploader: info.uploader,
-          thumbUrl: item.isVideo ? post.thumbnail : item.url,
+          thumbUrl: item.still ?? post.thumbnail,
           wifiOnly: settings.wifiOnly,
         ),
     ];

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The home-screen widget in the boarding-pass look: a 2 dp state edge, the
-     coloured bolt on the tag line, the time left in dot numerals beside the
-     still, the dot progress row, and Paste link as an outlined button.
+<!-- The home-screen widget: the bolt and name with a state chip, the still
+     (or a bolt tile) beside the title and its line, then the dot progress
+     row beside Paste link, a filled pill. With nothing saved yet it reads
+     "Save a video" with a hint, and this file is also the picker preview.
      Mirrored in test/support/widget_mock.dart for renders; change both together. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
@@ -15,38 +16,67 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="20dp"
         android:orientation="horizontal">
 
         <ImageView
-            android:layout_width="12dp"
-            android:layout_height="16dp"
+            android:layout_width="11dp"
+            android:layout_height="15dp"
             android:importantForAccessibility="no"
             android:src="@drawable/widget_mark" />
 
         <TextView
-            android:id="@+id/widget_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="7dp"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="@string/app_name"
+            android:textColor="#F3F2F6"
+            android:textSize="13sp" />
+
+        <FrameLayout
             android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/widget_chip"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
+            android:background="@drawable/widget_chip_saving"
             android:fontFamily="monospace"
             android:letterSpacing="0.08"
             android:maxLines="1"
-            android:textColor="#A6A3B0"
-            android:textSize="10.5sp" />
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="3dp"
+            android:textColor="#C6A8FF"
+            android:textSize="10sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="12dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_still"
+            android:layout_width="82dp"
+            android:layout_height="46dp"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            android:src="@drawable/widget_tile" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:orientation="vertical">
 
@@ -57,21 +87,24 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
+                android:text="@string/widget_idle"
                 android:textColor="#F3F2F6"
-                android:textSize="13sp" />
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:id="@+id/widget_figure_row"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="bottom"
-                android:orientation="horizontal">
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
 
                 <ImageView
                     android:id="@+id/widget_time"
                     android:layout_width="wrap_content"
-                    android:layout_height="36dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="8dp"
                     android:adjustViewBounds="true"
                     android:importantForAccessibility="no"
                     android:scaleType="fitStart" />
@@ -80,40 +113,34 @@
                     android:id="@+id/widget_sub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:fontFamily="monospace"
                     android:ellipsize="end"
+                    android:fontFamily="monospace"
                     android:letterSpacing="0.08"
                     android:maxLines="1"
                     android:textColor="#A6A3B0"
                     android:textSize="10.5sp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/widget_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="@string/widget_empty"
+                android:textColor="#A6A3B0"
+                android:textSize="12.5sp" />
         </LinearLayout>
-
-        <ImageView
-            android:id="@+id/widget_still"
-            android:layout_width="71dp"
-            android:layout_height="40dp"
-            android:layout_marginStart="16dp"
-            android:importantForAccessibility="no"
-            android:scaleType="centerCrop" />
     </LinearLayout>
-
-    <ImageView
-        android:id="@+id/widget_dots"
-        android:layout_width="match_parent"
-        android:layout_height="10dp"
-        android:layout_marginTop="12dp"
-        android:importantForAccessibility="no"
-        android:scaleType="fitStart" />
 
     <!-- A plain View is not allowed in a widget; an empty FrameLayout is.
          It keeps 12 dp above the last row and takes any extra height. -->
     <FrameLayout
         android:layout_width="match_parent"
-        android:minHeight="12dp"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:minHeight="12dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -121,19 +148,18 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- Nothing saved yet: the unlit dot row sits beside Paste link, so the
-             widget is a header, one line and this row. -->
+        <!-- Saving: the dot progress row shares the last row with Paste link. -->
         <ImageView
-            android:id="@+id/widget_rail"
+            android:id="@+id/widget_dots"
             android:layout_width="0dp"
             android:layout_height="10dp"
-            android:layout_marginEnd="16dp"
+            android:layout_marginEnd="14dp"
             android:layout_weight="1"
             android:importantForAccessibility="no"
             android:scaleType="fitStart"
             android:visibility="gone" />
 
-        <!-- Keeps Paste link at the end when the rail is hidden. -->
+        <!-- Keeps Paste link at the end when there is no dot row. -->
         <FrameLayout
             android:id="@+id/widget_push"
             android:layout_width="0dp"
@@ -148,10 +174,10 @@
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:minWidth="48dp"
-            android:paddingStart="14dp"
-            android:paddingEnd="14dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
             android:text="@string/widget_paste"
-            android:textColor="#F3F2F6"
+            android:textColor="#0B0B0D"
             android:textSize="14sp" />
     </LinearLayout>
 </LinearLayout>

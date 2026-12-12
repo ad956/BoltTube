@@ -28,6 +28,15 @@ class BoltTubeApp extends StatefulWidget {
 
 class _BoltTubeAppState extends State<BoltTubeApp> {
   late bool _splash = widget.showSplash;
+  /// Read once, before this run marks the splash seen.
+  late final bool _quickSplash;
+
+  @override
+  void initState() {
+    super.initState();
+    _quickSplash = widget.state.splashSeen;
+    if (widget.showSplash) widget.state.markSplashSeen();
+  }
   late final _shell = Shell(state: widget.state);
 
   @override
@@ -47,7 +56,7 @@ class _BoltTubeAppState extends State<BoltTubeApp> {
       home: AnimatedSwitcher(
         duration: const Duration(milliseconds: 260),
         child: _splash
-            ? SplashScreen(key: const ValueKey('splash'), onDone: () => setState(() => _splash = false))
+            ? SplashScreen(key: const ValueKey('splash'), quick: _quickSplash, onDone: () => setState(() => _splash = false))
             : ListenableBuilder(
                 key: const ValueKey('main'),
                 listenable: widget.state,

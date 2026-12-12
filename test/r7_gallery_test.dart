@@ -45,6 +45,36 @@ void main() {
       expect(post.thumbnail, 'https://cdn.example/1.jpg');
     });
 
+    test("a clip shows its own cover when the site gives one", () {
+      final post = GalleryPost.fromMessages([
+        [
+          3,
+          'https://cdn.example/1.mp4',
+          {'category': 'instagram', 'extension': 'mp4', 'display_url': 'https://cdn.example/1-cover.jpg'},
+        ],
+        [
+          3,
+          'https://cdn.example/2.jpg',
+          {'category': 'instagram', 'extension': 'jpg', 'display_url': 'https://cdn.example/2.jpg'},
+        ],
+        [
+          3,
+          'https://cdn.example/3.mp4',
+          {'category': 'instagram', 'extension': 'mp4'},
+        ],
+      ])!;
+      expect(post.items[0].still, 'https://cdn.example/1-cover.jpg');
+      expect(post.items[1].still, 'https://cdn.example/2.jpg');
+      expect(post.items[2].still, isNull);
+    });
+
+    test('the full splash plays once, then the quick one', () async {
+      final s = await fakeState();
+      expect(s.splashSeen, isFalse);
+      s.markSplashSeen();
+      expect(s.splashSeen, isTrue);
+    });
+
     test('a post with no files reads as nothing', () {
       expect(
         GalleryPost.fromMessages([

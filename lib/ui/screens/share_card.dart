@@ -261,7 +261,7 @@ class _ShareCardState extends State<ShareCard> {
         const SizedBox(height: 14),
         if (info?.gallery case final post?) ...[
           if (post.items.length > 1) ...[
-            GalleryPicker(post: post, off: _off, strip: true, size: 64, onChanged: (v) => setState(() => _off = v)),
+            GalleryPicker(post: post, off: _off, strip: true, size: 72, onChanged: (v) => setState(() => _off = v)),
             const SizedBox(height: 10),
           ],
           _ChoiceTile(
