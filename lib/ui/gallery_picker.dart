@@ -8,6 +8,10 @@ import 'widgets.dart';
 
 /// The files of a post, every one ticked to start: a tap leaves one out.
 /// [off] holds the left-out items' places in the post (from 1).
+///
+/// Tiles are 4:5, the shape of a post. A ticked tile wears a lilac ring and a
+/// filled check; a left-out one shrinks a little and fades. Each tile carries
+/// its place in the post, with a play mark on a clip.
 class GalleryPicker extends StatelessWidget {
   const GalleryPicker({super.key, required this.post, required this.off, required this.onChanged, this.size = 76, this.strip = false});
 
@@ -15,11 +19,13 @@ class GalleryPicker extends StatelessWidget {
   final Set<int> off;
   final ValueChanged<Set<int>> onChanged;
 
-  /// Each tile's side.
+  /// Each tile's width; its height is a quarter more.
   final double size;
 
   /// One scrolling row, for the share card; otherwise a wrapping grid.
   final bool strip;
+
+  static const _gap = 8.0;
 
   void _toggle(int index) {
     HapticFeedback.selectionClick();
@@ -33,11 +39,12 @@ class GalleryPicker extends StatelessWidget {
       ? _build(size)
       : LayoutBuilder(
           // Four to a row, filling the width.
-          builder: (context, box) => _build(box.maxWidth.isFinite ? ((box.maxWidth - 3 * 8) / 4).floorToDouble() : size),
+          builder: (context, box) => _build(box.maxWidth.isFinite ? ((box.maxWidth - 3 * _gap) / 4).floorToDouble() : size),
         );
 
   Widget _build(double size) {
-    final picked = post.items.length - off.length;
+    final total = post.items.length;
+    final picked = total - off.length;
     final tiles = [
       for (final item in post.items)
         _Tile(item: item, fallback: post.thumbnail, seed: post.title, size: size, on: !off.contains(item.index), onTap: () => _toggle(item.index)),
@@ -49,30 +56,65 @@ class GalleryPicker extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text('$picked of ${post.items.length} picked', style: Txt.dataSmall.copyWith(color: Tone.text2)),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '$picked', style: Txt.label.copyWith(color: picked == 0 ? Tone.text3 : Tone.text)),
+                    TextSpan(text: ' of $total picked'),
+                  ],
+                ),
+                style: Txt.label,
+              ),
             ),
-            TextButton(
-              onPressed: () => onChanged(off.isEmpty ? {for (final i in post.items) i.index} : <int>{}),
-              child: Text(off.isEmpty ? 'Clear' : 'Pick all', style: Txt.label.copyWith(color: Tone.text)),
-            ),
+            _AllButton(all: off.isEmpty, onTap: () => onChanged(off.isEmpty ? {for (final i in post.items) i.index} : <int>{})),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 10),
         if (strip)
           SizedBox(
-            height: size,
+            height: size * 1.25,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
               itemCount: tiles.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: _gap),
               itemBuilder: (_, i) => tiles[i],
             ),
           )
         else
-          Wrap(spacing: 8, runSpacing: 8, children: tiles),
+          Wrap(spacing: _gap, runSpacing: _gap, children: tiles),
       ],
     );
   }
+}
+
+/// "Pick all" or "Clear", as a small pill.
+class _AllButton extends StatelessWidget {
+  const _AllButton({required this.all, required this.onTap});
+
+  final bool all;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      // 48 dp tall to touch, 30 dp to see.
+      child: Container(
+        height: 48,
+        alignment: Alignment.centerRight,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: Tone.surface2, borderRadius: BorderRadius.circular(15), border: Border.all(color: Tone.hairline)),
+          child: Text(all ? 'Clear' : 'Pick all', style: Txt.label.copyWith(color: Tone.text)),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Tile extends StatelessWidget {
@@ -85,8 +127,11 @@ class _Tile extends StatelessWidget {
   final bool on;
   final VoidCallback onTap;
 
+  static const _quick = Duration(milliseconds: 160);
+
   @override
   Widget build(BuildContext context) {
+    final height = (size * 1.25).roundToDouble();
     return Semantics(
       button: true,
       checked: on,
@@ -94,41 +139,72 @@ class _Tile extends StatelessWidget {
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 150),
-                opacity: on ? 1 : 0.35,
-                child: MediaThumb(
-                  seed: '$seed ${item.index}',
-                  kind: MediaKind.image,
-                  url: item.isVideo ? fallback : item.url,
-                  width: size,
-                  height: size,
-                  radius: Corner.thumb,
-                ),
-              ),
-              if (item.isVideo) const Center(child: GlyphIcon(Glyph.play, size: 18, color: Tone.text)),
-              Positioned(
-                top: 5,
-                right: 5,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: on ? Tone.primary : const Color(0x99000000),
-                    border: Border.all(color: on ? Tone.primary : Tone.text2, width: 1.5),
+        child: AnimatedScale(
+          duration: _quick,
+          curve: Curves.easeOut,
+          scale: on ? 1 : 0.92,
+          child: SizedBox(
+            width: size,
+            height: height,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedOpacity(
+                  duration: _quick,
+                  opacity: on ? 1 : 0.4,
+                  child: MediaThumb(
+                    seed: '$seed ${item.index}',
+                    kind: MediaKind.image,
+                    url: item.still ?? fallback,
+                    width: size,
+                    height: height,
+                    radius: Corner.thumb,
                   ),
-                  child: on ? const Center(child: GlyphIcon(Glyph.check, size: 12, color: Tone.onPrimary, stroke: 2.4)) : null,
                 ),
-              ),
-            ],
+                // The ring sits on the picture's edge, so a ticked tile reads at a glance.
+                IgnorePointer(
+                  child: AnimatedContainer(
+                    duration: _quick,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(Corner.thumb),
+                      border: Border.all(color: on ? Tone.accent : Tone.hairline, width: on ? 2 : 1),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: AnimatedContainer(
+                    duration: _quick,
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: on ? Tone.accent : const Color(0x8C000000),
+                      border: Border.all(color: on ? Tone.accent : Tone.text, width: 1.5),
+                    ),
+                    child: on ? const Center(child: GlyphIcon(Glyph.check, size: 12, color: Tone.onAccent, stroke: 2.4)) : null,
+                  ),
+                ),
+                // Its place in the post, with a play mark on a clip.
+                Positioned(
+                  left: 6,
+                  bottom: 6,
+                  child: Container(
+                    height: 18,
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    decoration: BoxDecoration(color: const Color(0xB3000000), borderRadius: BorderRadius.circular(6)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (item.isVideo) ...[const GlyphIcon(Glyph.play, size: 10, color: Tone.text, stroke: 2), const SizedBox(width: 3)],
+                        Text('${item.index}', style: Txt.dataSmall.copyWith(fontSize: 10.5, color: Tone.text, height: 1)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

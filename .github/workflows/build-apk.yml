@@ -57,10 +57,20 @@ jobs:
 
       - run: flutter build apk --release --split-per-abi --build-number ${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
+      # Flutter names them app-<abi>-release.apk; ship them as bolttube_<abi>.apk.
+      - name: Name the APKs
+        run: |
+          mkdir -p build/apks
+          for f in build/app/outputs/flutter-apk/app-*-release.apk; do
+            abi=$(basename "$f" | sed 's/^app-//; s/-release\.apk$//')
+            cp "$f" "build/apks/bolttube_${abi}.apk"
+          done
+          ls -l build/apks
+
       - uses: actions/upload-artifact@v4
         with:
           name: bolttube-apks-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/*.apk
+          path: build/apks/*.apk
           retention-days: 30
 
       - name: Release (main only)
@@ -70,7 +80,7 @@ jobs:
         run: |
           version=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
           tag="v${version}-build.${{ github.run_number }}"
-          gh release create "$tag" build/app/outputs/flutter-apk/*.apk \
+          gh release create "$tag" build/apks/*.apk \
             --target "$GITHUB_SHA" \
             --title "BoltTube $version (build ${{ github.run_number }})" \
             --generate-notes

@@ -56,7 +56,18 @@ internal object Hue {
 
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    private val spec = specFrom(inputData)
+    /**
+     * This run's own input. WorkManager hands a finished worker's output to the
+     * next one on its chain as input, so the job id is read from this work's own
+     * tag, which nothing upstream can change. Before outputs had keys of their
+     * own, a post's or playlist's later items read the first item's id here and
+     * skipped as "done" without saving anything.
+     */
+    private val input: Data = Data.Builder()
+        .putAll(inputData)
+        .apply { jobTag(params.tags)?.let { putString(KEY_JOB, it) } }
+        .build()
+    private val spec = specFrom(input)
     private val jobId = spec.jobId
     private val notificationId = jobId.hashCode()
 
@@ -68,7 +79,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(preparing())
 
-    private val runId = inputData.getString(KEY_RUN)
+    private val runId = params.tags.firstOrNull { it.startsWith(RUN_TAG) }?.removePrefix(RUN_TAG) ?: input.getString(KEY_RUN)
 
     /** When yt-dlp last printed a line, for the stall check. */
     @Volatile private var lastOutput = 0L
@@ -206,7 +217,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 emit(JobState.PAUSED, 0.0)
                 notifyResult(
                     card(Hue.PAUSED, applicationContext.getString(R.string.paused_at, lastPercent))
-                        .addAction(0, applicationContext.getString(R.string.action_resume), DownloadActions.resume(applicationContext, jobId, inputData))
+                        .addAction(0, applicationContext.getString(R.string.action_resume), DownloadActions.resume(applicationContext, jobId, input))
                         .addAction(0, applicationContext.getString(R.string.action_cancel), DownloadActions.cancel(applicationContext, jobId)),
                 )
                 return Result.success(ended(JobState.PAUSED).build())
@@ -221,7 +232,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             JobBus.emit(JobUpdate(jobId = jobId, state = JobState.FAILED, percent = 0.0, error = message))
             notifyResult(
                 card(Hue.FAILED, applicationContext.getString(R.string.couldnt_save, applicationContext.getString(failReason(message))))
-                    .addAction(0, applicationContext.getString(R.string.action_retry), DownloadActions.resume(applicationContext, jobId, inputData)),
+                    .addAction(0, applicationContext.getString(R.string.action_retry), DownloadActions.resume(applicationContext, jobId, input)),
             )
             // Success to WorkManager with FAILED inside: a failure would fail every job queued behind it.
             Result.success(ended(JobState.FAILED).putString(KEY_ERROR, message.take(4000)).build())
@@ -299,7 +310,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return result(state)
     }
 
-    private fun result(state: JobState) = Data.Builder().putString(KEY_JOB, jobId).putInt(KEY_STATE, state.raw)
+    private fun result(state: JobState) = Data.Builder().putString(KEY_OUT_JOB, jobId).putInt(KEY_STATE, state.raw)
 
     private fun emit(state: JobState, percent: Double, eta: Long? = null, speed: Long? = null) {
         if (state == JobState.CANCELED) {
@@ -440,12 +451,23 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         const val KEY_RUN = "run"
         private const val GROUP = "downloads"
         private const val SUMMARY_ID = 0x5A7E
-        const val KEY_STATE = "state"
-        const val KEY_URI = "uri"
-        const val KEY_NAME = "name"
-        const val KEY_FOLDER = "folder"
-        const val KEY_SIZE = "size"
-        const val KEY_ERROR = "error"
+
+        // A run's output. These names must never match an input key above:
+        // WorkManager merges a finished run's output into the next run's input
+        // on the same chain, and a shared name would overwrite that run's own.
+        const val KEY_STATE = "out_state"
+        const val KEY_URI = "out_uri"
+        const val KEY_NAME = "out_name"
+        const val KEY_FOLDER = "out_folder"
+        const val KEY_SIZE = "out_size"
+        const val KEY_ERROR = "out_error"
+        private const val KEY_OUT_JOB = "out_job"
+
+        /**
+         * The job id among a work's tags: "download", the worker's class name,
+         * "run:<id>" and the job id; only the id has no dot or colon.
+         */
+        fun jobTag(tags: Collection<String>): String? = tags.firstOrNull { it != "download" && '.' !in it && ':' !in it }
 
         private val stopReasons = ConcurrentHashMap<String, JobState>()
         private val speedPattern = Regex("""at\s+([\d.]+)(K|M|G)?i?B/s""")

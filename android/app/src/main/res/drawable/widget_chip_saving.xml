@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The state chip in the widget's top corner. Saving: lilac, faint behind its own colour. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#2EC6A8FF" />
+    <corners android:radius="10dp" />
+</shape>

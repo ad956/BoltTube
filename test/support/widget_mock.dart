@@ -34,93 +34,91 @@ class WidgetMock extends StatelessWidget {
     final saving = title != null;
     final last = !saving && lastTitle != null;
     final empty = !saving && !last;
-    final label = saving ? '$appName · SAVING' : last ? '$appName · LAST SAVED' : '$appName · NOTHING SAVING';
-    final edge = saving ? Blend.saving : last ? Blend.done : null;
+    final (chip, chipColor) = saving ? ('SAVING', const Color(0xFFC6A8FF)) : last ? ('LAST SAVED', const Color(0xFF6EE7B7)) : (null, null);
     return Container(
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Tone.page,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Tone.hairline),
+        color: const Color(0xFF111114),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFF2A2930)),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (edge != null) Positioned(left: 0, right: 0, top: 0, height: 2, child: DecoratedBox(decoration: BoxDecoration(gradient: Blend.edge(edge)))),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          SizedBox(
+            height: 20,
+            child: Row(
               children: [
-                Row(
+                const SizedBox(width: 11, height: 15, child: WidgetBolt()),
+                const SizedBox(width: 7),
+                Text(appName, style: Txt.rowTitle.copyWith(fontSize: 13, height: 1)),
+                const Spacer(),
+                if (chip != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: chipColor!.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(10)),
+                    child: Text(chip, style: Txt.tag.copyWith(fontSize: 10, color: chipColor, letterSpacing: 0.8, height: 1.2)),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: still != null && !empty
+                    ? Image.file(File(still!), width: 82, height: 46, fit: BoxFit.cover)
+                    : Container(width: 82, height: 46, color: const Color(0xFF1C1B22), alignment: Alignment.center, child: const SizedBox(width: 15, height: 20, child: WidgetBolt())),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const WidgetBolt(),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.tag.copyWith(color: Tone.text2, letterSpacing: 0.84))),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Text(title ?? lastTitle ?? 'Save a video', maxLines: 1, overflow: TextOverflow.ellipsis, style: Txt.rowTitle.copyWith(fontSize: 15)),
+                    if (empty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('Copy a link, then tap Paste link', maxLines: 2, style: Txt.body.copyWith(fontSize: 12.5, height: 1.3)),
+                      )
+                    else ...[
+                      const SizedBox(height: 6),
+                      Row(
                         children: [
-                          Text(
-                            title ?? lastTitle ?? 'Copy a video link, then paste it here',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Txt.rowTitle.copyWith(fontSize: 13, fontWeight: FontWeight.w500),
-                          ),
-                          if (!empty) const SizedBox(height: 8),
-                          if (!empty) Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              // The time left is the hero: 36 dp of dot numerals.
-                              if (saving && eta != null) ...[DotDigits(eta!, pixel: 36 / 6.25, ghost: false), const SizedBox(width: 8)],
-                              Flexible(
-                                child: Text(
-                                  saving ? 'LEFT' : [lastSize!.toUpperCase(), ?lastAgo].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Txt.tag.copyWith(color: saving ? Tone.text2 : Tone.text3, letterSpacing: 0.84),
-                                ),
-                              ),
-                            ],
+                          if (saving && eta != null) ...[DotDigits(eta!, pixel: 18 / 6.25, ghost: false), const SizedBox(width: 8)],
+                          Flexible(
+                            child: Text(
+                              saving ? 'LEFT · ${percent!.toInt()}%' : [lastSize!.toUpperCase(), ?lastAgo].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Txt.tag.copyWith(color: saving ? Tone.text2 : Tone.text3, letterSpacing: 0.84),
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                    if (still != null && (saving || last)) ...[
-                      const SizedBox(width: 16),
-                      ClipRRect(borderRadius: BorderRadius.circular(6), child: Image.file(File(still!), width: 71, height: 40, fit: BoxFit.cover)),
                     ],
                   ],
                 ),
-                if (saving) ...[
-                  const SizedBox(height: 12),
-                  MatrixProgress(value: percent! / 100, colors: Blend.saving),
-                ],
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    // Empty: the unlit row beside Paste link, the tray the first save fills.
-                    if (empty) ...[
-                      const Expanded(child: MatrixProgress(value: 0, colors: Blend.saving)),
-                      const SizedBox(width: 16),
-                    ] else
-                      const Spacer(),
-                    Container(
-                      height: 36,
-                      constraints: const BoxConstraints(minWidth: 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: Tone.surface2, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.control)),
-                      child: Text('Paste link', style: Txt.button.copyWith(fontSize: 14, fontWeight: FontWeight.w500, color: Tone.text)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              if (saving) ...[
+                Expanded(child: MatrixProgress(value: percent! / 100, colors: Blend.saving)),
+                const SizedBox(width: 14),
+              ] else
+                const Spacer(),
+              Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: Tone.text, borderRadius: BorderRadius.circular(18)),
+                child: Text('Paste link', style: Txt.button.copyWith(fontSize: 14, fontWeight: FontWeight.w500, color: const Color(0xFF0B0B0D))),
+              ),
+            ],
           ),
         ],
       ),

@@ -47,7 +47,7 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
         // Tags are "download", the worker class name, "run:<id>" and the job id;
         // only the id has no dot or colon. A resumed job has one WorkInfo per run.
         val byJob = WorkManager.getInstance(context).getWorkInfosByTag("download").get()
-            .groupBy { info -> info.tags.firstOrNull { it != "download" && '.' !in it && ':' !in it } }
+            .groupBy { info -> DownloadWorker.jobTag(info.tags) }
         // Just enqueued: the chain append may not have landed yet, so it is queued, not lost.
         val fresh = (DownloadQueue.currentJobs(context) - byJob.keys.filterNotNull().toSet())
             .map { JobUpdate(jobId = it, state = JobState.QUEUED, percent = 0.0) }
@@ -77,31 +77,46 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
             }
             val info = DownloadQueue.pickInfo(infos, current, runOf) ?: return@mapNotNull null
             val out = info.outputData
+            val saved = savedFrom(out)
             val state = when (info.state) {
                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> JobState.QUEUED
                 WorkInfo.State.RUNNING -> JobState.DOWNLOADING
                 WorkInfo.State.CANCELLED -> JobState.CANCELED
                 WorkInfo.State.FAILED -> JobState.FAILED
-                WorkInfo.State.SUCCEEDED ->
-                    JobState.ofRaw(out.getInt(DownloadWorker.KEY_STATE, JobState.DONE.raw)) ?: JobState.DONE
+                WorkInfo.State.SUCCEEDED -> JobState.ofRaw(outInt(out, DownloadWorker.KEY_STATE, "state", -1)) ?: JobState.FAILED
+            }
+            // Done means a saved file. A run that says done with none (it skipped,
+            // or an older build passed it another job's result) saved nothing:
+            // the row offers a retry instead of a file that was never there.
+            if (state == JobState.DONE && saved == null) {
+                return@mapNotNull JobUpdate(jobId = jobId, state = JobState.FAILED, percent = 0.0, error = NO_FILE)
             }
             JobUpdate(
                 jobId = jobId,
                 state = state,
                 percent = if (state == JobState.DONE) 100.0 else 0.0,
-                error = out.getString(DownloadWorker.KEY_ERROR),
-                mediaUri = out.getString(DownloadWorker.KEY_URI),
-                fileName = out.getString(DownloadWorker.KEY_NAME),
-                folder = out.getString(DownloadWorker.KEY_FOLDER),
-                sizeBytes = out.getLong(DownloadWorker.KEY_SIZE, 0).takeIf { it > 0 },
+                error = outString(out, DownloadWorker.KEY_ERROR, "error"),
+                mediaUri = saved?.uri,
+                fileName = saved?.name,
+                folder = saved?.folder,
+                sizeBytes = saved?.size?.takeIf { it > 0 },
             )
         }
     }
 
+    // A build before outputs had keys of their own wrote "state", "uri" and so on.
+    private fun outString(out: androidx.work.Data, key: String, legacy: String) = out.getString(key) ?: out.getString(legacy)
+
+    private fun outInt(out: androidx.work.Data, key: String, legacy: String, missing: Int) =
+        if (out.keyValueMap.containsKey(key)) out.getInt(key, missing) else out.getInt(legacy, missing)
+
+    private fun outLong(out: androidx.work.Data, key: String, legacy: String) =
+        if (out.keyValueMap.containsKey(key)) out.getLong(key, 0) else out.getLong(legacy, 0)
+
     private fun savedFrom(out: androidx.work.Data?): DownloadQueue.Saved? {
         if (out == null) return null
-        val uri = out.getString(DownloadWorker.KEY_URI) ?: return null
-        return DownloadQueue.Saved(uri, out.getString(DownloadWorker.KEY_NAME), out.getString(DownloadWorker.KEY_FOLDER), out.getLong(DownloadWorker.KEY_SIZE, 0))
+        val uri = outString(out, DownloadWorker.KEY_URI, "uri") ?: return null
+        return DownloadQueue.Saved(uri, outString(out, DownloadWorker.KEY_NAME, "name"), outString(out, DownloadWorker.KEY_FOLDER, "folder"), outLong(out, DownloadWorker.KEY_SIZE, "size"))
     }
 
     private fun doneUpdate(jobId: String, saved: DownloadQueue.Saved) = JobUpdate(
@@ -182,5 +197,10 @@ open class EngineApiImpl(private val context: Context) : EngineApi {
         throw e
     } catch (e: Exception) {
         throw FlutterError("engine", e.message ?: e.javaClass.simpleName, null)
+    }
+
+    private companion object {
+        /** Matches noFileError in lib/data/models.dart. */
+        const val NO_FILE = "The download ended without saving a file"
     }
 }

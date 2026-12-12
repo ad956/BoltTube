@@ -1,4 +1,5 @@
 import 'package:bolttube/bridge/engine.dart';
+import 'package:bolttube/core/errors.dart';
 import 'package:bolttube/core/format.dart';
 import 'package:bolttube/core/qualities.dart';
 import 'package:bolttube/data/models.dart';
@@ -92,10 +93,42 @@ void main() {
       expect(r.missing, isFalse);
     });
 
-    test('a done row the engine no longer knows stays done', () async {
+    test('a done row with no file that the engine no longer knows becomes a retry', () async {
       final s = await fakeState(api: FakeEngineApi(), records: [_job('a', JobState.done, percent: 100)]);
       await pumpEventQueue();
+      expect(s.records.single.state, JobState.failed);
+      expect(s.records.single.error, noFileError);
+      expect(s.saved, isEmpty, reason: 'the Library shows only files that were saved');
+    });
+
+    test('a done row with no file whose job is still waiting shows it waiting', () async {
+      final api = FakeEngineApi(jobs: [JobUpdate(jobId: 'a', state: JobState.queued, percent: 0)]);
+      final s = await fakeState(api: api, records: [_job('a', JobState.done, percent: 100)]);
+      await pumpEventQueue();
+      expect(s.records.single.state, JobState.queued);
+    });
+
+    test('a post item the engine says saved nothing becomes a retry, not a gone file', () async {
+      final api = FakeEngineApi(jobs: [JobUpdate(jobId: 'a', state: JobState.failed, percent: 0, error: noFileError)]);
+      final s = await fakeState(api: api, records: [_job('a', JobState.done, percent: 100)]);
+      await pumpEventQueue();
+      final r = s.records.single;
+      expect(r.state, JobState.failed);
+      expect(s.queueItems.single.id, 'a');
+      expect(mapEngineError(r.error!).message, "This file didn't save. Try again.");
+    });
+
+    test('"done" with no file never makes a saved row', () async {
+      final s = await fakeState(records: [_job('a', JobState.downloading, percent: 60)]);
+      await pumpEventQueue();
+      s.engine.onJobUpdate(JobUpdate(jobId: 'a', state: JobState.done, percent: 100));
+      await pumpEventQueue();
+      expect(s.records.single.state, JobState.failed);
+      expect(s.saved, isEmpty);
+      s.engine.onJobUpdate(JobUpdate(jobId: 'a', state: JobState.done, percent: 100, mediaUri: 'content://media/external/images/media/9', sizeBytes: 90000));
+      await pumpEventQueue();
       expect(s.records.single.state, JobState.done);
+      expect(s.saved.single.sizeBytes, 90000);
     });
 
     test('the engine starts even when an earlier start-up step fails', () async {
@@ -115,6 +148,14 @@ void main() {
       expect(s.engineError, isNull);
       expect(s.engineVersion, isNotNull);
       expect(api.updates, 0);
+    });
+
+    test('a start before the screen has set up the bridge waits and asks again', () async {
+      final api = _NoBridgeYet(2);
+      final s = await fakeState(api: api);
+      await s.retryEngine();
+      expect(s.engineError, isNull, reason: 'no "Engine not ready" for a bridge that was a moment late');
+      expect(s.engineVersion, isNotNull);
     });
 
     test('reconcile survives an engine that cannot be reached', () async {
@@ -226,6 +267,22 @@ class _NoLink extends FakeEngineApi {
   Future<String?> takePendingSharedUrl() async => throw PlatformException(code: 'channel-error', message: 'Unable to establish connection on channel.');
 }
 
+/// Like a screen that sets up the bridge only after Dart's first calls.
+class _NoBridgeYet extends FakeEngineApi {
+  _NoBridgeYet(this.misses);
+
+  int misses;
+
+  @override
+  Future<String> init() async {
+    if (misses > 0) {
+      misses--;
+      throw PlatformException(code: 'channel-error', message: 'Unable to establish connection on channel: "dev.flutter.pigeon.bolttube.EngineApi.init".');
+    }
+    return super.init();
+  }
+}
+
 class _FailsOnce extends FakeEngineApi {
   var _failed = false;
   var updates = 0;
@@ -234,7 +291,7 @@ class _FailsOnce extends FakeEngineApi {
   Future<String> init() async {
     if (!_failed) {
       _failed = true;
-      throw PlatformException(code: 'engine', message: 'Unable to establish connection on channel.');
+      throw PlatformException(code: 'engine', message: 'failed to initialize: python');
     }
     return super.init();
   }

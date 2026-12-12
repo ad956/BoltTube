@@ -29,7 +29,7 @@
     <string name="share_files">Share</string>
     <string name="widget_name">Saving now</string>
     <string name="widget_paste">Paste link</string>
-    <string name="widget_idle">Nothing saving</string>
-    <string name="widget_empty">Copy a video link, then paste it here</string>
+    <string name="widget_idle">Save a video</string>
+    <string name="widget_empty">Copy a link, then tap Paste link</string>
     <string name="widget_last">Last saved</string>
 </resources>

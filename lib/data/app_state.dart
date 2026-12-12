@@ -53,6 +53,7 @@ class AppState extends ChangeNotifier {
 
   static const _releaseKey = 'app_release';
   static const _releaseCheckedKey = 'app_release_checked';
+  static const _splashSeenKey = 'splash_seen';
   static const _releaseSeenKey = 'app_release_seen';
 
   /// Where the newest release is read from; tests swap it.
@@ -62,6 +63,12 @@ class AppState extends ChangeNotifier {
   AppRelease? appUpdate;
 
   /// A newer version that Settings has not shown yet: the Settings tab gets a dot.
+  /// The full splash plays on the first launch only; later launches get the quick one.
+  bool get splashSeen => prefs.getBool(_splashSeenKey) ?? false;
+  void markSplashSeen() {
+    if (!splashSeen) unawaited(prefs.setBool(_splashSeenKey, true));
+  }
+
   bool get updateUnseen => appUpdate != null && prefs.getString(_releaseSeenKey) != appUpdate!.tag;
 
   void markUpdateSeen() {
@@ -155,17 +162,27 @@ class AppState extends ChangeNotifier {
       engineError = null;
       notifyListeners();
     }
-    try {
-      engineVersion = await engine.init();
-      engineError = null;
-    } on EngineError catch (e) {
-      engineError = e;
-    } catch (e) {
-      engineError = mapEngineError('$e');
+    // The app's screen sets up its side of the bridge a moment after Dart
+    // starts (or a second copy of the screen takes over while downloads run).
+    // A call in that gap finds no one listening: wait a little and ask again,
+    // rather than say "Engine not ready" about an engine that is fine.
+    for (var attempt = 0;; attempt++) {
+      try {
+        engineVersion = await engine.init();
+        engineError = null;
+      } on EngineError catch (e) {
+        engineError = e;
+      } catch (e) {
+        engineError = mapEngineError('$e');
+      }
+      if (engineError == null || !_noBridge(engineError!) || attempt >= 4) break;
+      await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
     }
     notifyListeners();
     if (engineError == null) await takeSharedLink();
   }
+
+  static bool _noBridge(EngineError e) => e.detail.contains('Unable to establish connection on channel');
 
   bool _reconciling = false;
 
@@ -183,12 +200,19 @@ class AppState extends ChangeNotifier {
         final job = byId[r.id];
         final before = r.state;
         if (r.isDone) {
-          // Finished while the app was closed, and only "done" reached it: take the
-          // file's place from the engine, so the row plays instead of asking to download again.
-          if (job != null && job.state == JobState.done && job.mediaUri != null) {
+          // "Done" with no file. Finished while the app was closed and only "done"
+          // reached it: take the file's place from the engine, so the row plays.
+          // Still waiting or running: show that. Anything else saved nothing, so
+          // the row offers a retry rather than a file that was never there.
+          if (job != null) {
             r.apply(job);
-            changed = true;
+          } else {
+            r
+              ..state = JobState.failed
+              ..error = noFileError
+              ..percent = 0;
           }
+          changed = true;
           continue;
         }
         if (job == null) {
@@ -461,7 +485,7 @@ class AppState extends ChangeNotifier {
           // A microsecond apart, so the list keeps the post's order.
           createdAt: now.add(Duration(microseconds: n - item.index)),
           uploader: info.uploader,
-          thumbUrl: item.isVideo ? post.thumbnail : item.url,
+          thumbUrl: item.still ?? post.thumbnail,
           wifiOnly: settings.wifiOnly,
         ),
     ];

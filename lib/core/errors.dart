@@ -41,6 +41,12 @@ class _Rule {
 // Order matters: the first match wins, so specific messages come before generic ones.
 final _rules = <_Rule>[
   _Rule(
+    RegExp(r'ended without saving a file'),
+    ErrorCode.unknown,
+    "This file didn't save. Try again.",
+    ErrorFix.retry,
+  ),
+  _Rule(
     RegExp(r"confirm you.re not a bot", caseSensitive: false),
     ErrorCode.botCheck,
     "YouTube wants to check you're not a bot.",

@@ -30,10 +30,9 @@ import java.net.URL
 import kotlin.math.max
 
 /**
- * The home-screen widget, in the Home card's boarding-pass look: the download
- * saving now (its title, time left in dot numerals beside its still, a dot
- * progress row and Paste link), or the last saved file with Paste link when
- * nothing is saving. [dev.bolttube.work.DownloadWorker] feeds it, so
+ * The home-screen widget: the download saving now (a state chip, its still
+ * and title, the time left in dot numerals, a dot progress row beside Paste
+ * link), or the last saved file, or "Save a video" when nothing is saved yet. [dev.bolttube.work.DownloadWorker] feeds it, so
  * it stays current while the app is closed.
  *
  * test/support/widget_mock.dart draws the same layout for renders.
@@ -139,10 +138,10 @@ class SavingWidget : AppWidgetProvider() {
                 // 4:3 site stills often carry black bars around a 16:9 picture.
                 val raw = trimBars(decoded)
                 val density = context.resources.displayMetrics.density
-                val w = (71 * density).toInt()
-                val h = (40 * density).toInt()
+                val w = (82 * density).toInt()
+                val h = (46 * density).toInt()
                 file.parentFile?.mkdirs()
-                file.outputStream().use { rounded(raw, w, h, 6 * density).compress(Bitmap.CompressFormat.PNG, 100, it) }
+                file.outputStream().use { rounded(raw, w, h, 8 * density).compress(Bitmap.CompressFormat.PNG, 100, it) }
                 raw.recycle()
                 refresh(context)
             } catch (_: Exception) {
@@ -209,8 +208,6 @@ class SavingWidget : AppWidgetProvider() {
 
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val p = prefs(context)
-            // The name is always lowercase, even beside the capitals of the tag line.
-            val name = context.getString(R.string.app_name)
             val jobs = p.getStringSet(JOBS, emptySet())!!
             val activeId = shown(jobs) { p.getLong(ACTIVE_AT + it, Long.MAX_VALUE) }
             val more = (jobs.size - 1).coerceAtLeast(0)
@@ -224,63 +221,58 @@ class SavingWidget : AppWidgetProvider() {
             for (id in ids) {
                 val views = RemoteViews(context.packageName, R.layout.widget_saving)
                 val widthDp = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
-                val dotsWidth = ((widthDp - 32) * density).toInt().coerceAtLeast(64)
+                // The dot row leaves room for the padding, its gap and Paste link.
+                val dotsWidth = ((widthDp - 32 - 14 - 112) * density).toInt().coerceAtLeast((48 * density).toInt())
                 val stillOf = { job: String? -> job?.let { stillFile(context, it) }?.takeIf { it.exists() } }
                 if (activeId != null && activeTitle != null && state != null) {
                     val paused = state == JobState.PAUSED
                     val running = state == JobState.DOWNLOADING
-                    views.setInt(R.id.widget_root, "setBackgroundResource", if (paused) R.drawable.widget_bg_paused else R.drawable.widget_bg_saving)
-                    // "BoltTube · SAVING · +2" when more downloads run beside this one.
-                    views.setTextViewText(R.id.widget_label, listOfNotNull(name, if (paused) "PAUSED" else "SAVING", if (more > 0) "+$more" else null).joinToString(" · "))
+                    // "SAVING +2" when more downloads run beside this one.
+                    chip(views, listOfNotNull(if (paused) "PAUSED" else "SAVING", if (more > 0) "+$more" else null).joinToString(" "), if (paused) Chip.PAUSED else Chip.SAVING)
                     views.setTextViewText(R.id.widget_title, activeTitle)
-                    // The big figure: time left while it runs, the percent when paused.
+                    // The figure: time left while it runs, the percent when paused.
                     val figure = when {
                         paused -> "${percent.toInt()}%"
                         running && eta >= 0 -> clock(eta)
                         else -> null
                     }
+                    val sub = when {
+                        paused -> "PAUSED"
+                        figure != null -> "LEFT · ${percent.toInt()}%"
+                        state == JobState.QUEUED || state == JobState.WAITING_NETWORK -> "WAITING"
+                        else -> "FINISHING"
+                    }
                     if (figure != null) {
-                        views.setImageViewBitmap(R.id.widget_time, digits(figure, (36 * density).toInt(), if (paused) 0xFFFCD34D.toInt() else 0xFFF3F2F6.toInt()))
+                        views.setImageViewBitmap(R.id.widget_time, digits(figure, (18 * density).toInt(), if (paused) 0xFFFCD34D.toInt() else 0xFFF3F2F6.toInt()))
                         views.setViewVisibility(R.id.widget_time, View.VISIBLE)
-                        views.setTextViewText(R.id.widget_sub, if (paused) "PAUSED AT" else "LEFT")
                     } else {
                         views.setViewVisibility(R.id.widget_time, View.GONE)
-                        views.setTextViewText(R.id.widget_sub, if (state == JobState.QUEUED || state == JobState.WAITING_NETWORK) "WAITING" else "FINISHING")
                     }
-                    // No percent: the dot row already says how far it is.
-                    idleRow(views, false)
+                    detail(views, sub, 0xFFA6A3B0.toInt())
                     views.setViewVisibility(R.id.widget_dots, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_push, View.GONE)
                     views.setImageViewBitmap(R.id.widget_dots, dots(dotsWidth, (10 * density).toInt(), percent / 100f, paused))
                     setStill(views, stillOf(activeId))
                 } else if (lastTitle != null) {
-                    views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg_done)
-                    views.setTextViewText(R.id.widget_label, "$name · ${context.getString(R.string.widget_last).uppercase()}")
+                    chip(views, context.getString(R.string.widget_last).uppercase(), Chip.DONE)
                     views.setTextViewText(R.id.widget_title, lastTitle)
                     views.setViewVisibility(R.id.widget_time, View.GONE)
                     val size = p.getLong(LAST_SIZE, 0)
-                    // "405 MB · 3 days ago": the header already says LAST SAVED, and
-                    // the date is what makes the row worth keeping.
+                    // "405 MB · 3 days ago": the date is what makes the row worth keeping.
                     val at = p.getLong(LAST_AT, 0)
                     val ago = if (at > 0) DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString() else null
-                    views.setTextViewText(
-                        R.id.widget_sub,
-                        listOfNotNull(if (size > 0) Formatter.formatShortFileSize(context, size).uppercase() else null, ago).joinToString(" · "),
-                    )
-                    idleRow(views, false)
-                    views.setTextColor(R.id.widget_sub, 0xFF8F8C9B.toInt())
+                    detail(views, listOfNotNull(if (size > 0) Formatter.formatShortFileSize(context, size).uppercase() else null, ago).joinToString(" · "), 0xFF8F8C9B.toInt())
                     views.setViewVisibility(R.id.widget_dots, View.GONE)
+                    views.setViewVisibility(R.id.widget_push, View.VISIBLE)
                     setStill(views, stillOf(lastId))
                 } else {
-                    views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_bg)
-                    views.setTextViewText(R.id.widget_label, "$name · ${context.getString(R.string.widget_idle).uppercase()}")
-                    views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_empty))
-                    views.setViewVisibility(R.id.widget_time, View.GONE)
-                    // Header, one line, then the unlit dot row beside Paste link:
-                    // the empty tray the first save will fill.
-                    idleRow(views, true)
+                    // Nothing yet: the layout's own "Save a video" and its hint.
+                    views.setViewVisibility(R.id.widget_chip, View.GONE)
+                    views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_idle))
+                    views.setViewVisibility(R.id.widget_figure_row, View.GONE)
+                    views.setViewVisibility(R.id.widget_hint, View.VISIBLE)
                     views.setViewVisibility(R.id.widget_dots, View.GONE)
-                    // The rail leaves room for the 16 dp gap and the button.
-                    views.setImageViewBitmap(R.id.widget_rail, dots((dotsWidth - (124 * density).toInt()).coerceAtLeast(64), (10 * density).toInt(), 0f, false))
+                    views.setViewVisibility(R.id.widget_push, View.VISIBLE)
                     setStill(views, null)
                 }
                 views.setOnClickPendingIntent(R.id.widget_root, activity(context, null, 0))
@@ -289,22 +281,33 @@ class SavingWidget : AppWidgetProvider() {
             }
         }
 
-        /** Empty: no figure row, and the dot rail shares the last row with Paste link. */
-        private fun idleRow(views: RemoteViews, idle: Boolean) {
-            views.setViewVisibility(R.id.widget_figure_row, if (idle) View.GONE else View.VISIBLE)
-            views.setViewVisibility(R.id.widget_rail, if (idle) View.VISIBLE else View.GONE)
-            views.setViewVisibility(R.id.widget_push, if (idle) View.GONE else View.VISIBLE)
-            if (!idle) views.setTextColor(R.id.widget_sub, 0xFFA6A3B0.toInt())
+        private enum class Chip(val background: Int, val colour: Int) {
+            SAVING(R.drawable.widget_chip_saving, 0xFFC6A8FF.toInt()),
+            PAUSED(R.drawable.widget_chip_paused, 0xFFFCD34D.toInt()),
+            DONE(R.drawable.widget_chip_done, 0xFF6EE7B7.toInt()),
         }
 
+        /** The state chip in the top corner. */
+        private fun chip(views: RemoteViews, text: String, kind: Chip) {
+            views.setTextViewText(R.id.widget_chip, text)
+            views.setTextColor(R.id.widget_chip, kind.colour)
+            views.setInt(R.id.widget_chip, "setBackgroundResource", kind.background)
+            views.setViewVisibility(R.id.widget_chip, View.VISIBLE)
+        }
+
+        /** The line under the title, in place of the empty state's hint. */
+        private fun detail(views: RemoteViews, text: String, colour: Int) {
+            views.setTextViewText(R.id.widget_sub, text)
+            views.setTextColor(R.id.widget_sub, colour)
+            views.setViewVisibility(R.id.widget_figure_row, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_hint, View.GONE)
+        }
+
+        /** The cached still, or the bolt tile when there is none, so the layout never jumps. */
         private fun setStill(views: RemoteViews, file: File?) {
             val bitmap = file?.let { BitmapFactory.decodeFile(it.path) }
-            if (bitmap == null) {
-                views.setViewVisibility(R.id.widget_still, View.GONE)
-            } else {
-                views.setImageViewBitmap(R.id.widget_still, bitmap)
-                views.setViewVisibility(R.id.widget_still, View.VISIBLE)
-            }
+            if (bitmap == null) views.setImageViewResource(R.id.widget_still, R.drawable.widget_tile)
+            else views.setImageViewBitmap(R.id.widget_still, bitmap)
         }
 
         private fun clock(seconds: Long): String {

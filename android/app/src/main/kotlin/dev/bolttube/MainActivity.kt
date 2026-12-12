@@ -44,6 +44,7 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        bridgeOwner = java.lang.ref.WeakReference(this)
         EngineApi.setUp(messenger, object : EngineApiImpl(applicationContext) {
             override fun enqueue(spec: DownloadSpec): String {
                 requestDownloadPermissions()
@@ -72,7 +73,14 @@ class MainActivity : AudioServiceActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         // The engine and its Dart side live on, so JobBus and the events sink
         // stay; only the bridge, which can ask this activity for permissions, goes.
-        EngineApi.setUp(flutterEngine.dartExecutor.binaryMessenger, null)
+        // The engine is shared: opening the app again (from the widget, a shared
+        // link or the launcher) can start a second copy of this screen that sets
+        // up its own bridge before the first one closes. Taking the bridge down
+        // then left the open app with none, and it said "Engine not ready".
+        if (bridgeOwner?.get() === this) {
+            bridgeOwner = null
+            EngineApi.setUp(flutterEngine.dartExecutor.binaryMessenger, null)
+        }
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -95,6 +103,9 @@ class MainActivity : AudioServiceActivity() {
         /** Lives as long as the shared engine, not one activity. */
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private var events: EngineEvents? = null
+
+        /** The screen whose bridge Dart talks to now; only it may take the bridge down. */
+        private var bridgeOwner: java.lang.ref.WeakReference<MainActivity>? = null
 
         /** True once Dart has run its start-up and taken the first pending link. */
         private var dartAsked = false
