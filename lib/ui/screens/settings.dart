@@ -8,6 +8,7 @@ import '../../core/brand.dart';
 import '../../core/errors.dart';
 import '../../core/theme.dart';
 import '../../data/app_state.dart';
+import '../../data/app_update.dart';
 import '../glyphs.dart';
 import '../kit.dart';
 import '../matrix.dart';
@@ -16,9 +17,6 @@ import '../../core/qualities.dart';
 import 'convert_sheet.dart' show RadioDot;
 import 'quality_picker.dart';
 import 'sheet.dart';
-
-const appVersion = '0.1.0';
-const sourceUrl = 'https://github.com/ad956/BoltTube';
 
 /// The engine's health first, then the two defaults people change most as big
 /// tiles, then plain grouped rows for everything else.
@@ -159,7 +157,7 @@ class SettingsScreen extends StatelessWidget {
                   icon: Icons.subtitles_outlined,
                   colour: Hue.video,
                   title: 'Subtitles',
-                  detail: 'English, when the site has them',
+                  detail: 'Your phone’s language, or English',
                   value: st.subtitles,
                   onChanged: (v) => state.updateSettings((s) => s.subtitles = v),
                 ),
@@ -180,27 +178,33 @@ class SettingsScreen extends StatelessWidget {
                   onChanged: (v) => state.updateSettings((s) => s.embedThumbnail = v),
                 ),
               ]),
-              const TagLabel('About', padding: EdgeInsets.fromLTRB(20, 24, 20, 8)),
-              _group([
-                _Row(
-                  icon: Icons.code_rounded,
-                  title: 'Source code on GitHub',
-                  onTap: () => launchUrl(Uri.parse(sourceUrl), mode: LaunchMode.externalApplication),
+              // The source and the licences as two quiet icons at the foot.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 28, 32, 0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _FootLink(
+                      mark: Mark.github,
+                      label: 'Source code on GitHub',
+                      onTap: () => launchUrl(Uri.parse(sourceUrl), mode: LaunchMode.externalApplication),
+                    ),
+                    const SizedBox(width: 14),
+                    _FootLink(
+                      mark: Mark.licence,
+                      label: 'Licences',
+                      onTap: () => showLicensePage(
+                        context: context,
+                        applicationName: appName,
+                        applicationVersion: appBuild > 0 ? '$appVersion (build $appBuild)' : appVersion,
+                        applicationIcon: const Padding(padding: EdgeInsets.all(12), child: MatrixMark(size: 48)),
+                      ),
+                    ),
+                  ],
                 ),
-                _Row(
-                  icon: Icons.description_outlined,
-                  title: 'Licences',
-                  detail: 'yt-dlp, ffmpeg, Python and the rest',
-                  onTap: () => showLicensePage(
-                    context: context,
-                    applicationName: appName,
-                    applicationVersion: appVersion,
-                    applicationIcon: const Padding(padding: EdgeInsets.all(12), child: MatrixMark(size: 48)),
-                  ),
-                ),
-              ]),
+              ),
               const Padding(
-                padding: EdgeInsets.fromLTRB(32, 24, 32, 0),
+                padding: EdgeInsets.fromLTRB(32, 16, 32, 0),
                 child: Text('Download only what you have the right to keep.', textAlign: TextAlign.center, style: Txt.caption),
               ),
             ],
@@ -225,6 +229,7 @@ class _EngineCard extends StatelessWidget {
 
   Future<void> _update(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    unawaited(state.checkAppUpdate(force: true));
     try {
       await state.updateEngine();
       messenger.showSnackBar(SnackBar(content: Text('yt-dlp ${state.engineVersion} is ready')));
@@ -296,6 +301,10 @@ class _EngineCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
+                if (state.appUpdate case final u?) ...[
+                  _AppUpdateLine(release: u),
+                  const SizedBox(height: 2),
+                ],
                 if (busy) ...[
                   const MatrixScan(height: 10, rows: 2, neutral: true),
                   const SizedBox(height: 10),
@@ -329,7 +338,8 @@ class _EngineCard extends StatelessWidget {
                     children: [
                       const GlyphIcon(Glyph.check, size: 14, color: Hue.done, stroke: 2.4),
                       const SizedBox(width: 8),
-                      const Expanded(child: Text('Up to date · checks daily', style: Txt.caption)),
+                      // Beside a new BoltTube, say which part is up to date.
+                      Expanded(child: Text(state.appUpdate == null ? 'Up to date · checks daily' : 'yt-dlp up to date · checks daily', style: Txt.caption)),
                       TextButton(
                         onPressed: () => _update(context),
                         style: TextButton.styleFrom(foregroundColor: Tone.text, minimumSize: const Size(48, 40), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
@@ -677,6 +687,65 @@ class _ChoiceSheet<T> extends StatelessWidget {
           ],
         ),
       ],
+    ),
+  );
+}
+
+/// A newer BoltTube is out: its version and a button to its download page.
+class _AppUpdateLine extends StatelessWidget {
+  const _AppUpdateLine({required this.release});
+
+  final AppRelease release;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      const GlyphIcon(Glyph.download, size: 14, color: Tone.accent, stroke: 2.2),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          '$appName ${release.label(appVersion)} is out',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Txt.caption.copyWith(color: Tone.text),
+        ),
+      ),
+      TextButton(
+        onPressed: () => launchUrl(Uri.parse(release.page), mode: LaunchMode.externalApplication),
+        style: TextButton.styleFrom(foregroundColor: Tone.accent, minimumSize: const Size(48, 40), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        child: const Text('Get it'),
+      ),
+    ],
+  );
+}
+
+/// A round icon button at the foot of Settings, named for screen readers and on a long press.
+class _FootLink extends StatelessWidget {
+  const _FootLink({required this.mark, required this.label, required this.onTap});
+
+  final Mark mark;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: label,
+    child: Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        color: Tone.surface2,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox.square(
+            dimension: 48,
+            child: Center(child: MarkIcon(mark, size: 21, color: Tone.text2)),
+          ),
+        ),
+      ),
     ),
   );
 }

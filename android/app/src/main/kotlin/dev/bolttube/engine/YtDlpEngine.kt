@@ -196,7 +196,9 @@ object YtDlpEngine {
         }
         if (spec.subtitles == true && spec.kind == MediaKind.VIDEO) {
             args += "--embed-subs" to null
-            args += "--sub-langs" to "en.*,-live_chat"
+            // The phone's language first, then English, since many videos only have English.
+            val lang = java.util.Locale.getDefault().language
+            args += "--sub-langs" to if (lang.isBlank() || lang == "en") "en.*,-live_chat" else "$lang.*,en.*,-live_chat"
         }
         when (spec.kind) {
             MediaKind.VIDEO -> args += "--merge-output-format" to "mp4/mkv"

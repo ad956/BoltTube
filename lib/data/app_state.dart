@@ -8,10 +8,12 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../bridge/engine.dart';
+import '../core/brand.dart';
 import '../core/errors.dart';
 import '../core/format.dart';
 import '../core/presets.dart';
 import '../core/qualities.dart';
+import 'app_update.dart';
 import 'haptics.dart';
 import 'models.dart';
 import 'tints.dart';
@@ -49,6 +51,46 @@ class AppState extends ChangeNotifier {
   /// A link that arrived from the share sheet and is waiting for the download sheet.
   String? incomingUrl;
 
+  static const _releaseKey = 'app_release';
+  static const _releaseCheckedKey = 'app_release_checked';
+  static const _releaseSeenKey = 'app_release_seen';
+
+  /// Where the newest release is read from; tests swap it.
+  Future<AppRelease?> Function() fetchRelease = fetchLatestRelease;
+
+  /// A newer BoltTube on GitHub, or null when this copy is the newest known.
+  AppRelease? appUpdate;
+
+  /// A newer version that Settings has not shown yet: the Settings tab gets a dot.
+  bool get updateUnseen => appUpdate != null && prefs.getString(_releaseSeenKey) != appUpdate!.tag;
+
+  void markUpdateSeen() {
+    final u = appUpdate;
+    if (u == null || prefs.getString(_releaseSeenKey) == u.tag) return;
+    unawaited(prefs.setString(_releaseSeenKey, u.tag));
+    notifyListeners();
+  }
+
+  void _setRelease(AppRelease? r) {
+    final newer = r != null && r.newerThan(appVersion, appBuild) ? r : null;
+    if (newer?.tag == appUpdate?.tag) return;
+    appUpdate = newer;
+    notifyListeners();
+  }
+
+  /// Asks GitHub for the newest release at most about once a day, or now when
+  /// [force]. Offline, what was known stays.
+  Future<void> checkAppUpdate({bool force = false}) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = prefs.getInt(_releaseCheckedKey) ?? 0;
+    if (!force && (now - last).abs() < const Duration(hours: 20).inMilliseconds) return;
+    final r = await fetchRelease();
+    if (r == null) return;
+    await prefs.setInt(_releaseCheckedKey, now);
+    await prefs.setString(_releaseKey, jsonEncode(r.toJson()));
+    _setRelease(r);
+  }
+
   /// Bumped when a download finishes, so the UI can play its completion effect.
   final ValueNotifier<String?> justFinished = ValueNotifier(null);
 
@@ -63,6 +105,10 @@ class AppState extends ChangeNotifier {
     }
     final s = prefs.getString(_settingsKey);
     if (s != null) settings = AppSettings.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    try {
+      final saved = prefs.getString(_releaseKey);
+      if (saved != null) _setRelease(AppRelease.fromJson(jsonDecode(saved) as Map<String, dynamic>));
+    } catch (_) {}
     _takeInbox();
     _updates = engine.updates.listen(_onUpdate);
     _incoming = engine.incomingUrls.listen((url) {

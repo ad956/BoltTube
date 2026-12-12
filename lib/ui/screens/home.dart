@@ -101,6 +101,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // A link shared while the app ran with no screen open waits until now.
     unawaited(s.takeSharedLink());
     unawaited(s.reloadSettings());
+    unawaited(s.checkAppUpdate());
     if (widget.readClipboard) _checkClipboard();
   }
 

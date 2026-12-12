@@ -6,6 +6,7 @@ import 'package:bolttube/core/share_ready.dart';
 import 'package:bolttube/core/tint.dart';
 import 'package:bolttube/core/tokens.dart';
 import 'package:bolttube/data/app_state.dart';
+import 'package:bolttube/data/app_update.dart';
 import 'package:bolttube/data/models.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -238,6 +239,55 @@ void main() {
       expect(app.settings.shareChoices['instagram'], isNull);
       await app.reloadSettings();
       expect(app.settings.shareChoices['instagram'], 'best');
+    });
+  });
+
+  group('new version check', () {
+    AppRelease release(String tag) => AppRelease.fromJson({'tag_name': tag, 'html_url': 'https://github.com/ad956/BoltTube/releases/tag/$tag'})!;
+
+    test('reads the CI tag and compares versions part by part', () {
+      final r = release('v0.10.0-build.12');
+      expect(r.version, '0.10.0');
+      expect(r.build, 12);
+      expect(r.newerThan('0.9.0', 0), isTrue);
+      expect(r.newerThan('0.10.0', 11), isTrue);
+      expect(r.newerThan('0.10.0', 12), isFalse);
+      // A copy built by hand has no build number and goes by version alone.
+      expect(r.newerThan('0.10.0', 0), isFalse);
+      expect(AppRelease.fromJson({'tag_name': 'nightly'}), isNull);
+      expect(AppRelease.fromJson({'tag_name': 'v1.0.0', 'prerelease': true}), isNull);
+      // Only GitHub's own page is opened.
+      expect(AppRelease.fromJson({'tag_name': 'v1.0.0', 'html_url': 'https://example.com/x'})!.page, 'https://github.com/ad956/BoltTube/releases/latest');
+    });
+
+    test('a newer release shows once a day, puts a dot on Settings until seen, and is kept offline', () async {
+      final state = await fakeState();
+      var asked = 0;
+      state.fetchRelease = () async {
+        asked++;
+        return release('v9.0.0-build.1');
+      };
+      await state.checkAppUpdate();
+      expect(state.appUpdate?.version, '9.0.0');
+      expect(state.updateUnseen, isTrue);
+      await state.checkAppUpdate();
+      expect(asked, 1);
+      state.markUpdateSeen();
+      expect(state.updateUnseen, isFalse);
+
+      final reopened = AppState(engine: Engine(api: FakeEngineApi()), prefs: state.prefs, cacheThumbnails: false, haptics: SilentHaptics());
+      reopened.fetchRelease = () async => null;
+      await reopened.load();
+      await reopened.checkAppUpdate(force: true);
+      expect(reopened.appUpdate?.version, '9.0.0');
+      expect(reopened.updateUnseen, isFalse);
+    });
+
+    test('nothing shows when the newest release is this version', () async {
+      final state = await fakeState();
+      state.fetchRelease = () async => release('v0.1.0');
+      await state.checkAppUpdate(force: true);
+      expect(state.appUpdate, isNull);
     });
   });
 }

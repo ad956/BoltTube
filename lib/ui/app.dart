@@ -87,7 +87,10 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   late int _tab = widget.initialTab;
 
-  void _go(int i) => setState(() => _tab = i);
+  void _go(int i) {
+    if (i == 3) widget.state.markUpdateSeen();
+    setState(() => _tab = i);
+  }
 
   Future<void> _add() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -156,14 +159,19 @@ class _ShellState extends State<Shell> {
         ),
         bottomNavigationBar: ListenableBuilder(
           listenable: s,
-          builder: (context, _) => NavBar(
+          builder: (context, _) {
+            // An update that turns up while Settings is open counts as seen.
+            if (_tab == 3 && s.updateUnseen) WidgetsBinding.instance.addPostFrameCallback((_) => s.markUpdateSeen());
+            return NavBar(
             index: _tab,
             onTap: _go,
             // The sweep runs only while work is moving; waiting items get
             // the quiet marker and the count.
             busy: s.active.any((r) => r.isMoving),
             count: s.active.where((r) => r.state != JobState.paused).length,
-          ),
+            settingsDot: _tab != 3 && s.updateUnseen,
+          );
+          },
         ),
       ),
     );

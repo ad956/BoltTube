@@ -218,7 +218,7 @@ void main() {
     await t.drag(find.byType(ListView).last, const Offset(0, -520));
     await t.pump(const Duration(milliseconds: 400));
   });
-  // The About group at the bottom, with the source row.
+  // The foot of Settings, with the GitHub and licence icons.
   render('settings_about', () async => Shell(state: await lib(), initialTab: 3, readClipboard: false), then: (t) async {
     await t.drag(find.byType(ListView).last, const Offset(0, -4000));
     await t.pump(const Duration(milliseconds: 400));
@@ -227,7 +227,7 @@ void main() {
   render('settings_licences', () async => Shell(state: await lib(), initialTab: 3, readClipboard: false), then: (t) async {
     await t.drag(find.byType(ListView).last, const Offset(0, -4000));
     await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.text('Licences'));
+    await t.tap(find.byTooltip('Licences'));
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 200));
     }

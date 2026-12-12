@@ -321,3 +321,140 @@ class _CheckPainter extends CustomPainter {
   @override
   bool shouldRepaint(_CheckPainter old) => old.t != t;
 }
+
+
+/// Filled marks on a 24-unit square, traced from GitHub's Octicons (MIT):
+/// the GitHub mark and the scales used for licences.
+enum Mark { github, licence }
+
+class MarkIcon extends StatelessWidget {
+  const MarkIcon(this.mark, {super.key, this.size = 20, this.color = Palette.text});
+
+  final Mark mark;
+  final double size;
+  final Color color;
+
+  static final Map<Mark, Path> _paths = {
+    Mark.github: Path()
+      ..moveTo(10.226, 17.284)
+      ..cubicTo(7.261, 16.924, 5.172, 14.791, 5.172, 12.028)
+      ..cubicTo(5.172, 10.905, 5.576, 9.692, 6.250, 8.884)
+      ..cubicTo(5.958, 8.143, 6.003, 6.570, 6.340, 5.919)
+      ..cubicTo(7.238, 5.807, 8.451, 6.279, 9.170, 6.929)
+      ..cubicTo(10.023, 6.660, 10.922, 6.525, 12.023, 6.525)
+      ..cubicTo(13.123, 6.525, 14.022, 6.660, 14.830, 6.907)
+      ..cubicTo(15.526, 6.278, 16.762, 5.807, 17.660, 5.919)
+      ..cubicTo(17.975, 6.525, 18.020, 8.098, 17.727, 8.861)
+      ..cubicTo(18.447, 9.715, 18.828, 10.861, 18.828, 12.028)
+      ..cubicTo(18.828, 14.791, 16.739, 16.880, 13.730, 17.262)
+      ..cubicTo(14.493, 17.756, 15.010, 18.834, 15.010, 20.069)
+      ..lineTo(15.010, 22.405)
+      ..cubicTo(15.010, 23.079, 15.571, 23.461, 16.245, 23.191)
+      ..cubicTo(20.311, 21.641, 23.500, 17.576, 23.500, 12.545)
+      ..cubicTo(23.500, 6.188, 18.334, 1.000, 11.978, 1.000)
+      ..cubicTo(5.620, 1.000, 0.500, 6.188, 0.500, 12.545)
+      ..cubicTo(0.500, 17.531, 3.667, 21.665, 7.935, 23.214)
+      ..cubicTo(8.541, 23.439, 9.125, 23.034, 9.125, 22.428)
+      ..lineTo(9.125, 20.630)
+      ..arcToPoint(const Offset(8.047, 20.854), radius: const Radius.elliptical(2.900, 2.900), rotation: 0.0, largeArc: false, clockwise: true)
+      ..cubicTo(6.564, 20.854, 5.688, 20.046, 5.060, 18.541)
+      ..cubicTo(4.813, 17.934, 4.543, 17.575, 4.026, 17.508)
+      ..cubicTo(3.756, 17.485, 3.667, 17.373, 3.667, 17.238)
+      ..cubicTo(3.667, 16.968, 4.117, 16.767, 4.565, 16.767)
+      ..cubicTo(5.217, 16.767, 5.778, 17.171, 6.362, 18.002)
+      ..cubicTo(6.812, 18.653, 7.283, 18.945, 7.845, 18.945)
+      ..cubicTo(8.406, 18.945, 8.765, 18.743, 9.282, 18.226)
+      ..cubicTo(9.664, 17.845, 9.956, 17.508, 10.226, 17.283),
+    Mark.licence: Path()
+      ..moveTo(12.750, 2.750)
+      ..lineTo(12.750, 4.500)
+      ..lineTo(14.725, 4.500)
+      ..cubicTo(15.076, 4.500, 15.419, 4.606, 15.709, 4.803)
+      ..lineTo(17.406, 5.957)
+      ..cubicTo(17.447, 5.985, 17.496, 6.000, 17.546, 6.000)
+      ..lineTo(21.648, 6.000)
+      ..arcToPoint(const Offset(21.648, 7.500), radius: const Radius.elliptical(0.750, 0.750), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(20.070, 7.500)
+      ..lineTo(23.436, 15.180)
+      ..arcToPoint(const Offset(23.206, 16.076), radius: const Radius.elliptical(0.749, 0.749), rotation: 0.0, largeArc: false, clockwise: true)
+      ..cubicTo(23.106, 16.150, 23.003, 16.219, 22.896, 16.282)
+      ..arcToPoint(const Offset(22.106, 16.681), radius: const Radius.elliptical(6.296, 6.296), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(19.250, 17.250), radius: const Radius.elliptical(7.349, 7.349), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(16.395, 16.682), radius: const Radius.elliptical(7.343, 7.343), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(15.605, 16.282), radius: const Radius.elliptical(6.205, 6.205), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(15.298, 16.080), radius: const Radius.elliptical(3.205, 3.205), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(15.293, 16.076)
+      ..arcToPoint(const Offset(15.063, 15.180), radius: const Radius.elliptical(0.749, 0.749), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(18.431, 7.500)
+      ..lineTo(17.545, 7.500)
+      ..cubicTo(17.194, 7.500, 16.851, 7.394, 16.561, 7.197)
+      ..lineTo(14.864, 6.043)
+      ..arcToPoint(const Offset(14.724, 6.000), radius: const Radius.elliptical(0.246, 0.246), rotation: 0.0, largeArc: false, clockwise: false)
+      ..lineTo(12.750, 6.000)
+      ..lineTo(12.750, 20.500)
+      ..lineTo(17.237, 20.500)
+      ..arcToPoint(const Offset(17.237, 22.000), radius: const Radius.elliptical(0.750, 0.750), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(6.763, 22.000)
+      ..arcToPoint(const Offset(6.763, 20.500), radius: const Radius.elliptical(0.750, 0.750), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(11.250, 20.500)
+      ..lineTo(11.250, 6.000)
+      ..lineTo(9.275, 6.000)
+      ..arcToPoint(const Offset(9.135, 6.043), radius: const Radius.elliptical(0.249, 0.249), rotation: 0.0, largeArc: false, clockwise: false)
+      ..lineTo(7.439, 7.197)
+      ..cubicTo(7.149, 7.394, 6.806, 7.500, 6.455, 7.500)
+      ..lineTo(5.569, 7.500)
+      ..lineTo(8.937, 15.180)
+      ..arcToPoint(const Offset(8.728, 16.058), radius: const Radius.elliptical(0.750, 0.750), rotation: 0.0, largeArc: false, clockwise: true)
+      ..cubicTo(8.648, 16.123, 8.568, 16.184, 8.418, 16.281)
+      ..arcToPoint(const Offset(7.626, 16.714), radius: const Radius.elliptical(6.077, 6.077), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(4.750, 17.334), radius: const Radius.elliptical(6.924, 6.924), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(1.874, 16.714), radius: const Radius.elliptical(6.913, 6.913), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(1.082, 16.281), radius: const Radius.elliptical(6.077, 6.077), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(0.773, 16.060), radius: const Radius.elliptical(3.483, 3.483), rotation: 0.0, largeArc: false, clockwise: true)
+      ..arcToPoint(const Offset(0.563, 15.180), radius: const Radius.elliptical(0.762, 0.762), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(3.930, 7.500)
+      ..lineTo(2.353, 7.500)
+      ..arcToPoint(const Offset(2.353, 6.000), radius: const Radius.elliptical(0.750, 0.750), rotation: 0.0, largeArc: false, clockwise: true)
+      ..lineTo(6.455, 6.000)
+      ..cubicTo(6.505, 6.000, 6.554, 5.985, 6.596, 5.957)
+      ..lineTo(8.291, 4.803)
+      ..cubicTo(8.581, 4.605, 8.925, 4.500, 9.276, 4.500)
+      ..lineTo(11.250, 4.500)
+      ..lineTo(11.250, 2.750)
+      ..arcToPoint(const Offset(12.750, 2.750), radius: const Radius.elliptical(0.750, 0.750), rotation: 0.0, largeArc: false, clockwise: true)
+      ..close()
+      ..moveTo(2.193, 15.198)
+      ..arcToPoint(const Offset(4.750, 15.833), radius: const Radius.elliptical(5.414, 5.414), rotation: 0.0, largeArc: false, clockwise: false)
+      ..arcToPoint(const Offset(7.307, 15.198), radius: const Radius.elliptical(5.414, 5.414), rotation: 0.0, largeArc: false, clockwise: false)
+      ..lineTo(4.750, 9.368)
+      ..close()
+      ..moveTo(16.703, 15.174)
+      ..cubicTo(16.785, 15.214, 16.877, 15.257, 16.978, 15.300)
+      ..cubicTo(17.508, 15.523, 18.283, 15.750, 19.250, 15.750)
+      ..arcToPoint(const Offset(21.797, 15.174), radius: const Radius.elliptical(5.847, 5.847), rotation: 0.0, largeArc: false, clockwise: false)
+      ..lineTo(19.250, 9.367)
+      ..close(),
+  };
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: CustomPaint(painter: _MarkPainter(_paths[mark]!, color)),
+  );
+}
+
+class _MarkPainter extends CustomPainter {
+  const _MarkPainter(this.path, this.color);
+
+  final Path path;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) => old.path != path || old.color != color;
+}

@@ -650,7 +650,7 @@ const navBarHeight = 56.0;
 /// tab, and on a tap they hop cell by cell to the new tab, the leading dot first.
 /// While something downloads, the Queue tab's five run the saving sweep.
 class NavBar extends StatefulWidget {
-  const NavBar({super.key, required this.index, required this.onTap, this.busy = false, this.count = 0});
+  const NavBar({super.key, required this.index, required this.onTap, this.busy = false, this.count = 0, this.settingsDot = false});
 
   final int index;
   final ValueChanged<int> onTap;
@@ -660,6 +660,9 @@ class NavBar extends StatefulWidget {
 
   /// How many downloads are saving or waiting, shown on the Queue icon.
   final int count;
+
+  /// A newer version is out and Settings has not been opened since: a dot on its icon.
+  final bool settingsDot;
 
   static const tabs = [(Glyph.home, 'Home'), (Glyph.queue, 'Queue'), (Glyph.library, 'Library'), (Glyph.gear, 'Settings')];
 
@@ -790,6 +793,20 @@ class _NavBarState extends State<NavBar> with TickerProviderStateMixin {
                           child: Text(
                             '${widget.count}',
                             style: Txt.dataSmall.copyWith(fontSize: 9, height: 1, color: Tone.onPrimary, fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                      ),
+                    if (i == 3 && widget.settingsDot)
+                      Positioned(
+                        right: 9,
+                        top: -1,
+                        child: Container(
+                          width: 9,
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: Tone.accent,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Tone.surface1, width: 2),
                           ),
                         ),
                       ),

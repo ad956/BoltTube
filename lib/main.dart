@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +25,7 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks(['youtubedl-android'], gpl);
     yield LicenseEntryWithLineBreaks(['gallery-dl'], await rootBundle.loadString('assets/licenses/gallery-dl-GPL-2.0.txt'));
     yield LicenseEntryWithLineBreaks(['requests', 'urllib3', 'idna', 'certifi', 'charset-normalizer'], await rootBundle.loadString('assets/licenses/gallery-dl-deps.txt'));
+    yield LicenseEntryWithLineBreaks(['Octicons'], await rootBundle.loadString('assets/licenses/Octicons-MIT.txt'));
   });
   final engine = Engine();
   // Unpacking the runtime takes a few seconds on first launch, so start early.
@@ -30,6 +33,7 @@ Future<void> main() async {
   await Playback.start();
   final state = AppState(engine: engine, prefs: await SharedPreferences.getInstance());
   await state.load();
+  unawaited(state.checkAppUpdate());
   runApp(BoltTubeApp(state: state));
 }
 
