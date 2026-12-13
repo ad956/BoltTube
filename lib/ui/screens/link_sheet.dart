@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/format.dart';
-import '../../core/theme.dart';
+import '../../core/tokens.dart';
 import '../dot_art.dart';
 import '../glyphs.dart';
-import '../widgets.dart';
+import '../kit.dart';
 import 'sheet.dart';
 
 /// Asks for a link. Returns it, or null when dismissed.
@@ -59,6 +59,10 @@ class _LinkSheetState extends State<_LinkSheet> {
 
   @override
   Widget build(BuildContext context) {
+    OutlineInputBorder edge(Color c, [double width = 1]) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(Corner.field),
+      borderSide: BorderSide(color: c, width: width),
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 4, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
@@ -71,9 +75,9 @@ class _LinkSheetState extends State<_LinkSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Got a link?', style: TextStyles.overline),
-                    SizedBox(height: 4),
-                    Text('Paste it here', style: TextStyles.section),
+                    Text('GOT A LINK?', style: Txt.tag),
+                    SizedBox(height: 6),
+                    Text('Paste it here', style: Txt.title),
                   ],
                 ),
               ),
@@ -89,46 +93,36 @@ class _LinkSheetState extends State<_LinkSheet> {
             minLines: 1,
             maxLines: 4,
             onSubmitted: (_) => _submit(),
-            style: TextStyles.title.copyWith(fontWeight: FontWeight.w500),
+            style: Txt.rowTitle,
+            cursorColor: Tone.text,
             decoration: InputDecoration(
               hintText: 'https://',
-              hintStyle: TextStyles.title.copyWith(color: Palette.textMuted, fontWeight: FontWeight.w500),
+              hintStyle: Txt.rowTitle.copyWith(color: Tone.text3),
               filled: true,
-              fillColor: Palette.glass,
+              fillColor: Tone.surface2,
               errorText: _error,
               errorMaxLines: 2,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+              errorStyle: Txt.caption.copyWith(color: Tone.error),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
               prefixIcon: const Padding(
                 padding: EdgeInsets.only(left: 14, right: 8),
-                child: GlyphIcon(Glyph.link, size: 20, color: Palette.textSoft),
+                child: GlyphIcon(Glyph.link, size: 18, color: Tone.text2),
               ),
               prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 20),
               suffixIcon: TextButton(
                 onPressed: _paste,
-                child: const Text('Paste', style: TextStyle(color: Palette.accentText, fontWeight: FontWeight.w600)),
+                child: Text('Paste', style: Txt.label.copyWith(color: Tone.text)),
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(color: Palette.outline),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(color: Palette.accentText, width: 1.4),
-              ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(color: Palette.danger),
-              ),
-              focusedErrorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: const BorderSide(color: Palette.danger, width: 1.4),
-              ),
+              enabledBorder: edge(Tone.control),
+              focusedBorder: edge(Tone.text),
+              errorBorder: edge(Tone.error),
+              focusedErrorBorder: edge(Tone.error),
             ),
           ),
           const SizedBox(height: 14),
-          const Text('Paste several links, or a playlist, to save them together.', style: TextStyles.meta),
-          const SizedBox(height: 10),
-          const Text('Works with links from any app:', style: TextStyles.meta),
+          const Text('Paste several links, or a playlist, to save them together.', style: Txt.caption),
+          const SizedBox(height: 12),
+          const Text('Works with links from any app:', style: Txt.caption),
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
@@ -138,16 +132,16 @@ class _LinkSheetState extends State<_LinkSheet> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: const Color(0x1F9F56FB),
+                    color: Tone.surface2,
                     borderRadius: BorderRadius.circular(100),
-                    border: Border.all(color: const Color(0x269F56FB)),
+                    border: Border.all(color: Tone.hairline),
                   ),
-                  child: Text(site, style: TextStyles.meta.copyWith(fontSize: 12, color: Palette.textSoft)),
+                  child: Text(site, style: Txt.label.copyWith(fontSize: 12)),
                 ),
             ],
           ),
           const SizedBox(height: 18),
-          AccentButton(label: 'Continue', onTap: _submit),
+          PrimaryButton(label: 'Continue', onTap: _submit),
         ],
       ),
     );

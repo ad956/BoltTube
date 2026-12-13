@@ -28,8 +28,8 @@ class DotBadge extends StatefulWidget {
 }
 
 class _DotBadgeState extends State<DotBadge> with TickerProviderStateMixin {
-  late final _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-  late final _draw = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), value: 1);
+  late final _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700));
+  late final _draw = AnimationController(vsync: this, duration: const Duration(milliseconds: 640), value: 1);
 
   @override
   void initState() {
@@ -122,7 +122,7 @@ MatrixPainter badgePainter(DotState state, {double loop = 0, double draw = 1, bo
   };
   // The lit pixel on the arrow's shaft while saving: rows 0 to 4, then the tray.
   // It glides: each shaft pixel lights by how near the moving head is.
-  final fall = loop * 6 - 0.5;
+  final fall = Curves.easeInOutSine.transform(loop) * 6 - 0.5;
   return MatrixPainter(
     cols: 7,
     rows: 7,
@@ -204,11 +204,12 @@ class _DotArtState extends State<DotArt> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(vsync: this, duration: Duration(milliseconds: _period(widget.scene)));
 
   static int _period(DotScene s) => switch (s) {
-    DotScene.inbox => 2600,
-    DotScene.flow => 2400,
-    DotScene.search => 5200,
-    DotScene.shelf => 4200,
-    _ => 4800,
+    DotScene.inbox => 5600,
+    DotScene.flow => 6000,
+    DotScene.search => 7200,
+    DotScene.shelf => 6000,
+    DotScene.done => 6400,
+    _ => 6000,
   };
 
   /// A good-looking still for each scene.
@@ -417,7 +418,7 @@ class DotScenePainter extends CustomPainter {
         }
         // A video tile drops into the first slot, holds, then fades.
         final fall = Curves.easeInCubic.transform((t / 0.35).clamp(0.0, 1.0));
-        final fade = t > 0.86 ? 1 - (t - 0.86) / 0.14 : 1.0;
+        final fade = Curves.easeInOutSine.transform((t / 0.1).clamp(0.0, 1.0)) * Curves.easeInOutSine.transform(1 - ((t - 0.82) / 0.16).clamp(0.0, 1.0));
         final dy = (1 - fall) * 7;
         for (var x = 4; x <= 7; x++) {
           for (var y = 8; y <= 12; y++) {
@@ -481,7 +482,7 @@ class DotScenePainter extends CustomPainter {
         }
         for (final (i, (x, y)) in const [(15, 3), (17, 3), (19, 3), (21, 3), (21, 5), (21, 7), (18, 3), (21, 4)].indexed) {
           final drift = (t + i * 0.125) % 1;
-          drop(x + drift * 5, y - drift * 3, 0.7 * (1 - drift), Tone.text2);
+          drop(x + drift * 5, y - drift * 3, 0.7 * sin(pi * drift), Tone.text2);
         }
       case DotScene.flow:
         // A wave of dot columns running left to right, lilac to sky. Each
@@ -509,8 +510,8 @@ class DotScenePainter extends CustomPainter {
           }
         }
         // A ring of short sparks bursting out from it, then fading.
-        final burst = Curves.easeOutCubic.transform((t / 0.7).clamp(0.0, 1.0));
-        final fade = t < 0.7 ? 1.0 : 1 - (t - 0.7) / 0.3;
+        final burst = Curves.easeOutCubic.transform((t / 0.6).clamp(0.0, 1.0));
+        final fade = Curves.easeInOutSine.transform((t / 0.12).clamp(0.0, 1.0)) * Curves.easeInOutSine.transform(1 - ((t - 0.45) / 0.45).clamp(0.0, 1.0));
         for (var r = 0; r < 10; r++) {
           final a = r * 2 * pi / 10 + 0.3;
           for (var k = 0; k < 2; k++) {

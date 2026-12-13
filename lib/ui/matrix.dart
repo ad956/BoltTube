@@ -160,7 +160,7 @@ class MatrixMark extends StatefulWidget {
 }
 
 class _MatrixMarkState extends State<MatrixMark> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 520), value: 1);
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 720), value: 1);
 
   @override
   void didUpdateWidget(MatrixMark old) {
@@ -212,8 +212,8 @@ class MatrixProgress extends StatefulWidget {
 }
 
 class _MatrixProgressState extends State<MatrixProgress> with TickerProviderStateMixin {
-  late final _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
-  late final _fill = AnimationController(vsync: this, duration: const Duration(milliseconds: 400), value: widget.value.clamp(0, 1));
+  late final _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200));
+  late final _fill = AnimationController(vsync: this, duration: const Duration(milliseconds: 900), value: widget.value.clamp(0, 1));
 
   @override
   void didChangeDependencies() {
@@ -228,7 +228,7 @@ class _MatrixProgressState extends State<MatrixProgress> with TickerProviderStat
     if (reduceMotion(context)) {
       _fill.value = v;
     } else if (v != _fill.value) {
-      _fill.animateTo(v, curve: Curves.easeOutCubic);
+      _fill.animateTo(v, curve: Curves.easeInOutSine);
     }
     _sync();
   }
@@ -307,22 +307,31 @@ class MatrixScan extends StatefulWidget {
 }
 
 class _MatrixScanState extends State<MatrixScan> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  /// How fast the band travels, in logical pixels a second, whatever the width:
+  /// a wide bar no longer races and a small tile no longer crawls.
+  static const _speed = 105.0;
+
+  /// The shortest time for one pass, so small tiles stay calm.
+  static const _minPass = 2.2;
+
+  late final _ticker = createTicker((e) => _seconds.value = e.inMicroseconds / 1e6);
+  final _seconds = ValueNotifier<double>(0);
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (reduceMotion(context)) {
-      _c.stop();
-      _c.value = 0.5;
-    } else if (!_c.isAnimating) {
-      _c.repeat();
+      if (_ticker.isActive) _ticker.stop();
+      _seconds.value = -1;
+    } else if (!_ticker.isActive) {
+      _ticker.start();
     }
   }
 
   @override
   void dispose() {
-    _c.dispose();
+    _ticker.dispose();
+    _seconds.dispose();
     super.dispose();
   }
 
@@ -334,11 +343,15 @@ class _MatrixScanState extends State<MatrixScan> with SingleTickerProviderStateM
         builder: (context, box) {
           final cell = widget.height / widget.rows;
           final cols = (box.maxWidth / cell).floor();
+          // One pass runs the band from off the left edge to off the right.
+          final span = cols + 10.0;
+          final pass = max(_minPass, span * cell / _speed);
           return RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _c,
-              builder: (_, _) {
-                final head = -4 + _c.value * (cols + 8);
+            child: ValueListenableBuilder<double>(
+              valueListenable: _seconds,
+              builder: (_, s, _) {
+                final t = s < 0 ? 0.5 : (s / pass) % 1;
+                final head = -5 + t * span;
                 return CustomPaint(
                   size: Size(box.maxWidth, widget.height),
                   painter: MatrixPainter(
@@ -349,9 +362,12 @@ class _MatrixScanState extends State<MatrixScan> with SingleTickerProviderStateM
                     tint: widget.neutral ? null : (x, y) => Color.lerp(Tone.accent, Tone.sky, (x / cols).clamp(0, 1))!,
                     fill: 0.62,
                     level: (x, y) {
-                      // A slanted band with a soft tail behind it.
+                      // A slanted band: a soft leading edge and a long tail
+                      // that eases out, so dots glow on and fade off.
                       final d = head - (x + y * 0.6);
-                      return d < 0 || d > 5 ? 0 : (1 - d / 5);
+                      if (d < -1.5 || d > 6) return 0;
+                      if (d < 0) return Curves.easeInOutSine.transform(1 + d / 1.5);
+                      return Curves.easeInOutSine.transform(1 - d / 6);
                     },
                   ),
                 );
