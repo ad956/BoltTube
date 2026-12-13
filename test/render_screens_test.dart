@@ -187,7 +187,7 @@ void main() {
     return Shell(state: sheetState, readClipboard: false);
   }, then: (t) async {
     await openSheet(t, sheetState);
-    await t.tap(find.text('More options'));
+    // Extras are always shown now; nothing to open.
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 60));
     }

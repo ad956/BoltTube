@@ -672,7 +672,11 @@ class _LoadingView extends StatelessWidget {
         const SizedBox(height: 28),
         // Where the quality ruler will be: a dot field being scanned.
         const MatrixScan(height: 52, rows: 5, neutral: true),
-        const SizedBox(height: 28),
+        const SizedBox(height: 24),
+        // The size card, then the Download button: the same blocks the sheet
+        // will show, so nothing jumps when the sizes arrive.
+        const Skeleton(height: 96, radius: Corner.card),
+        const SizedBox(height: 24),
         const Skeleton(height: 52, radius: Corner.field),
       ],
     ),

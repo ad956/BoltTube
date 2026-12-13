@@ -402,7 +402,9 @@ class PassCard extends StatelessWidget {
           ? 'PAUSED AT'
           : waiting
           ? 'UP NEXT'
-          : 'LEFT',
+          : eta != null
+          ? 'LEFT'
+          : 'STATUS',
       labelColour: paused
           ? Hue.paused
           : waiting
@@ -492,7 +494,8 @@ class PassCard extends StatelessWidget {
             ),
           ] else
             Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              // Labels on one line, figures under them.
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: hero),
                 const SizedBox(width: 12),
@@ -1043,6 +1046,9 @@ class RecentRow extends StatelessWidget {
     final r = record;
     final audio = r.kind == MediaKind.audio;
     final quality = audio ? r.fileFormat : r.qualityLabel;
+    // Without a still the badge would sit on the film glyph, so the length
+    // goes in the data line instead, as it does for songs.
+    final still = r.thumbPath != null || r.thumbUrl != null;
     return InkWell(
       borderRadius: BorderRadius.circular(Corner.field),
       onTap: () => r.missing ? state.removeRecord(r) : openPlayer(context, state, r),
@@ -1056,7 +1062,7 @@ class RecentRow extends StatelessWidget {
                 MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 64, height: 36, radius: 6, dim: r.missing),
                 // Songs carry no badge, so it never covers the note; their
                 // length goes in the data line instead.
-                if (formatDuration(r.durationSec).isNotEmpty && !r.missing && !audio)
+                if (formatDuration(r.durationSec).isNotEmpty && !r.missing && !audio && still)
                   Positioned(
                     right: 3,
                     bottom: 3,
@@ -1095,7 +1101,7 @@ class RecentRow extends StatelessWidget {
                             ),
                           TextSpan(
                             text: joinFacts([
-                              if (audio) formatDuration(r.durationSec),
+                              if (audio || !still) formatDuration(r.durationSec),
                               formatBytes(r.sizeBytes),
                               formatRelativeDay(r.finishedAt ?? r.createdAt),
                             ]),

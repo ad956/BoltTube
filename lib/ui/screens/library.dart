@@ -430,6 +430,9 @@ class _LibraryRow extends StatelessWidget {
     final length = formatDuration(r.durationSec);
     final on = selected ?? false;
     final large = MediaQuery.textScalerOf(context).scale(10) > 11.5;
+    // Without a still the badge would sit on the film glyph, so the length
+    // goes in the line instead, as it does for songs.
+    final still = r.thumbPath != null || r.thumbUrl != null;
     return Semantics(
       selected: on,
       child: Material(
@@ -449,7 +452,7 @@ class _LibraryRow extends StatelessWidget {
                   children: [
                     MediaThumb(seed: r.title, kind: r.kind, path: r.thumbPath, url: r.thumbUrl, width: 64, height: 36, radius: 6, dim: r.missing),
                     // Songs keep their note clear; their length goes in the line instead.
-                    if (length.isNotEmpty && !r.missing && !audio)
+                    if (length.isNotEmpty && !r.missing && !audio && still)
                       Positioned(
                         right: 3,
                         bottom: 3,
@@ -491,7 +494,7 @@ class _LibraryRow extends StatelessWidget {
                               // At large text the site drops off so the line is never cut mid-word.
                               TextSpan(
                                 text: [
-                                  if (audio && length.isNotEmpty) length,
+                                  if ((audio || !still) && length.isNotEmpty) length,
                                   formatBytes(r.sizeBytes),
                                   // Songs show their length instead of the site, so the line fits.
                                   // A converted file's label ("Instagram Reels") already fills the line.
@@ -762,6 +765,7 @@ class _Totals extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             figure('${state.saved.length}', state.saved.length == 1 ? 'FILE' : 'FILES'),
             const SizedBox(width: 16),
@@ -769,12 +773,26 @@ class _Totals extends StatelessWidget {
             const SizedBox(width: 16),
             if (lit > 0)
               // Neutral like the player's seek bar: lilac to sky means saving, and nothing here is.
+              // A caption says what the strip measures, so it never reads as a stray line.
               Expanded(
-                child: DotMeter(
-                  segments: [(videoShare, const Color(0xFFEDEDED)), (audioShare, const Color(0xFF8E8C96))],
-                  off: const Color(0xFF2A2A2A),
-                  height: 6,
-                  rows: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      total / phone < 0.01 ? 'UNDER 1% OF PHONE' : '${(total / phone * 100).round()}% OF PHONE',
+                      maxLines: 1,
+                      overflow: TextOverflow.fade,
+                      softWrap: false,
+                      style: Txt.tag.copyWith(color: Tone.text3),
+                    ),
+                    const SizedBox(height: 6),
+                    DotMeter(
+                      segments: [(videoShare, const Color(0xFFEDEDED)), (audioShare, const Color(0xFF8E8C96))],
+                      off: const Color(0xFF2A2A2A),
+                      height: 6,
+                      rows: 2,
+                    ),
+                  ],
                 ),
               )
             else
