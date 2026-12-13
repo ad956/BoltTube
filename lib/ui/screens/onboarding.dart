@@ -50,7 +50,7 @@ const _pages = [
     'One more way in',
     Tone.text3,
     'Share straight to $appName',
-    'In YouTube, Instagram or any app, tap Share and pick $appName. Choose a size and carry on.',
+    'In any app, tap Share and pick $appName. Choose a size and carry on.',
     'Start saving',
   ),
 ];

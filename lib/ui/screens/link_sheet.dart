@@ -128,13 +128,13 @@ class _LinkSheetState extends State<_LinkSheet> {
           const SizedBox(height: 14),
           const Text('Paste several links, or a playlist, to save them together.', style: TextStyles.meta),
           const SizedBox(height: 10),
-          const Text('Works with videos, reels, posts and songs from', style: TextStyles.meta),
+          const Text('Works with links from any app:', style: TextStyles.meta),
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              for (final site in const ['YouTube', 'Instagram', 'X', 'Reddit', 'Vimeo', 'SoundCloud', '1,000+ more'])
+              for (final site in const ['Videos', 'Songs', 'Playlists', '1,000+ sites'])
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(

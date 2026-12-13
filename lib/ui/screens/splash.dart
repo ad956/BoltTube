@@ -17,8 +17,8 @@ import '../matrix.dart';
 ///   0.90-1.10  the bolt is chalk; 8 rays of dots burst out and fade
 ///   1.05-1.45  the colour settles back (ease-in-out); the mint tip pops in last
 ///   1.45-1.90  the one move: the bolt grows to rest and rises while the name
-///              lights under it in the bolt's own dots, left to right in lilac
-///              to sky (1.55-2.00), then holds until 2.40 and Home
+///              wipes in under it, "Bolt" in chalk and "Tube" in lilac to sky
+///              (1.55-2.00), then holds until 2.40 and Home
 ///
 /// The first launch plays it all; later launches run the same story twice as
 /// fast ([quick]). A tap skips; under reduced motion the last frame shows at once.
@@ -98,17 +98,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               final size = MediaQuery.sizeOf(context);
               final pitch = SplashPainter.pitchAt(s);
               final boltBottom = size.height * SplashPainter.centreAt(s) + pitch * boltRows / 2;
-              // The name, in dots a little finer than the bolt's, as wide as fits.
-              final wordPitch = min(SplashPainter.restPitch * 0.62, (size.width - 48) / Wordmark.cols);
               return Stack(
                 children: [
                   Positioned.fill(child: CustomPaint(painter: SplashPainter(s: s))),
                   Positioned(
-                    left: 0,
-                    right: 0,
-                    top: boltBottom + 36,
-                    height: wordPitch * Wordmark.rows,
-                    child: CustomPaint(painter: Wordmark(reveal: Wordmark.revealAt(s), pitch: wordPitch)),
+                    left: 24,
+                    right: 24,
+                    top: boltBottom + 30,
+                    child: Center(child: Wordmark(reveal: Wordmark.revealAt(s), size: min(40, size.width * 0.11))),
                   ),
                 ],
               );
@@ -234,61 +231,49 @@ class SplashPainter extends CustomPainter {
   bool shouldRepaint(SplashPainter old) => old.s != s;
 }
 
-/// "BoltTube" in the bolt's dots: 7 rows, lit column by column left to right,
-/// each dot coming up from dim to its colour on a lilac to sky sweep.
-class Wordmark extends CustomPainter {
-  Wordmark({required this.reveal, required this.pitch});
+/// The name under the bolt: "Bolt" in chalk, "Tube" in the bolt's lilac to
+/// sky, in the app's own typeface at its heaviest, set tight. It rises a
+/// little and wipes in left to right as the bolt settles.
+class Wordmark extends StatelessWidget {
+  const Wordmark({super.key, required this.reveal, this.size = 40});
 
-  /// 0 nothing lit, 1 every column lit; a column fades in over a short span.
+  /// 0 hidden, 1 fully shown.
   final double reveal;
-  final double pitch;
 
-  /// The name lights from 1.55 s to 2.00 s, as the bolt settles.
+  /// The type size.
+  final double size;
+
+  /// The name comes in from 1.55 s to 2.00 s, as the bolt settles.
   static double revealAt(double s) => ((s - 1.55) / 0.45).clamp(0.0, 1.0);
 
-  static const rows = 7;
-
-  static const _glyphs = <List<String>>[
-    ['11110', '10001', '10001', '11110', '10001', '10001', '11110'], // B
-    ['00000', '00000', '01110', '10001', '10001', '10001', '01110'], // o
-    ['110', '010', '010', '010', '010', '010', '111'], // l
-    ['0100', '0100', '1111', '0100', '0100', '0100', '0011'], // t
-    ['11111', '00100', '00100', '00100', '00100', '00100', '00100'], // T
-    ['00000', '00000', '10001', '10001', '10001', '10011', '01101'], // u
-    ['10000', '10000', '10110', '11001', '10001', '10001', '11110'], // b
-    ['00000', '00000', '01110', '10001', '11111', '10000', '01110'], // e
-  ];
-
-  /// Every column, with one empty column between letters.
-  static final int cols = _glyphs.fold(0, (n, g) => n + g[0].length) + _glyphs.length - 1;
+  static const _tube = LinearGradient(colors: [Tone.accent, Tone.sky]);
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (reveal <= 0) return;
-    final width = cols * pitch;
-    final ox = (size.width - width) / 2;
-    final p = Paint();
-    // Each column takes a fifth of the run to come up, so the front is soft.
-    const span = 0.2;
-    var x0 = 0;
-    for (final g in _glyphs) {
-      for (var x = 0; x < g[0].length; x++) {
-        final col = x0 + x;
-        final start = (1 - span) * col / (cols - 1);
-        final t = Curves.easeOutCubic.transform(((reveal - start) / span).clamp(0.0, 1.0));
-        if (t <= 0) continue;
-        final tint = Color.lerp(Tone.accent, Tone.sky, col / (cols - 1))!;
-        // Up through chalk to the colour, as the bolt does after its strike.
-        p.color = Color.lerp(Color.lerp(Tone.page, Tone.chalk, 0.5)!, tint, t)!.withValues(alpha: min(1, t * 2));
-        for (var y = 0; y < rows; y++) {
-          if (g[y][x] != '1') continue;
-          canvas.drawCircle(Offset(ox + (col + 0.5) * pitch, (y + 0.5) * pitch), pitch * 0.47 * (0.85 + 0.15 * t), p);
-        }
-      }
-      x0 += g[0].length + 1;
-    }
+  Widget build(BuildContext context) {
+    if (reveal <= 0) return SizedBox(height: size);
+    final t = Curves.easeOutCubic.transform(reveal);
+    final style = TextStyle(fontFamily: fontUi, fontSize: size, fontWeight: FontWeight.w600, letterSpacing: -size * 0.035, height: 1, color: Tone.chalk);
+    final name = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(appName.substring(0, 4), style: style),
+        ShaderMask(
+          shaderCallback: (r) => _tube.createShader(r),
+          child: Text(appName.substring(4), style: style.copyWith(color: Colors.white)),
+        ),
+      ],
+    );
+    return Transform.translate(
+      offset: Offset(0, 6 * (1 - t)),
+      // A soft edge runs left to right across the name.
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) => LinearGradient(
+          colors: const [Colors.white, Color(0x00FFFFFF)],
+          stops: [(t * 1.3 - 0.3).clamp(0.0, 1.0), (t * 1.3).clamp(0.0, 1.0)],
+        ).createShader(r),
+        child: ExcludeSemantics(child: name),
+      ),
+    );
   }
-
-  @override
-  bool shouldRepaint(Wordmark old) => old.reveal != reveal || old.pitch != pitch;
 }
