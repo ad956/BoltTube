@@ -350,6 +350,9 @@ class _EngineCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   const Text('GPL-3.0 · open source', style: Txt.dataSmall),
                 ],
+                const SizedBox(height: 10),
+                // Names the sites as facts elsewhere; says once, here, that none of them stands behind it.
+                const Text('Not affiliated with YouTube, Instagram or other sites.', style: Txt.caption),
               ],
             ),
           ),
