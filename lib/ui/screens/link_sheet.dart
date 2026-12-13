@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,29 +10,48 @@ import '../glyphs.dart';
 import '../kit.dart';
 import 'sheet.dart';
 
-/// Asks for a link. Returns it, or null when dismissed.
-Future<String?> showLinkSheet(BuildContext context, {String? initial}) => showAppSheet<String>(
-  context,
-  (_) => _LinkSheet(initial: initial),
-);
+/// Asks for a link. Returns it, or null when dismissed. [onLink] hears each
+/// single link as soon as it is pasted or typed, so reading can start early.
+Future<String?> showLinkSheet(BuildContext context, {String? initial, void Function(String url)? onLink}) =>
+    showAppSheet<String>(
+      context,
+      (_) => _LinkSheet(initial: initial, onLink: onLink),
+    );
 
 class _LinkSheet extends StatefulWidget {
-  const _LinkSheet({this.initial});
+  const _LinkSheet({this.initial, this.onLink});
 
   final String? initial;
+  final void Function(String url)? onLink;
 
   @override
   State<_LinkSheet> createState() => _LinkSheetState();
 }
 
 class _LinkSheetState extends State<_LinkSheet> {
-  late final _controller = TextEditingController(text: widget.initial ?? '');
+  late final _controller = TextEditingController(text: widget.initial ?? '')..addListener(_typed);
   String? _error;
+  Timer? _settle;
+  String? _heard;
 
   @override
   void dispose() {
+    _settle?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  /// Passes on one link once the field has held it for a moment.
+  void _typed() {
+    _settle?.cancel();
+    _settle = Timer(const Duration(milliseconds: 500), _hear);
+  }
+
+  void _hear() {
+    final urls = findUrls(_controller.text);
+    if (urls.length != 1 || urls.first == _heard) return;
+    _heard = urls.first;
+    widget.onLink?.call(urls.first);
   }
 
   Future<void> _paste() async {
@@ -45,6 +66,9 @@ class _LinkSheetState extends State<_LinkSheet> {
         _error = null;
       }
     });
+    // A pasted link is read straight away, while the person taps Continue.
+    _settle?.cancel();
+    _hear();
   }
 
   /// Pops the links found, one per line; the caller opens one or a batch.

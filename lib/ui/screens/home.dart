@@ -154,8 +154,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Starts reading a link pasted in the sheet; opening it then reuses that read.
+  void _readEarly(String url) {
+    if (isPlaylistUrl(url) || _savedFor(url) != null) return;
+    s.engine.fetchInfo(url).ignore();
+  }
+
   Future<void> _paste() async {
-    final text = await showLinkSheet(context, initial: _copied);
+    final text = await showLinkSheet(context, initial: _copied, onLink: _readEarly);
     if (text == null || !mounted) return;
     final urls = findUrls(text);
     // One link keeps the copied-link shortcuts (Already saved, the preloaded read).

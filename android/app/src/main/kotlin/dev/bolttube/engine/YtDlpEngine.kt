@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 object YtDlpEngine {
     private const val PREFS = "engine"
@@ -20,10 +21,24 @@ object YtDlpEngine {
     private const val UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
     private const val UPDATE_WAIT_MS = 60_000L
 
+    /** The daily update starts only after this long with no link being read. */
+    private const val QUIET_MS = 20_000L
+
+    /** Waiting for a quiet moment stops after this; the next launch tries again. */
+    private const val QUIET_GIVE_UP_MS = 10L * 60 * 1000
+
     private val lock = Mutex()
     @Volatile private var ready = false
 
+    /** True while the update replaces yt-dlp: runs wait for it. */
     private val updating = AtomicBoolean(false)
+
+    /** True while an update waits for a quiet moment or runs. */
+    private val scheduled = AtomicBoolean(false)
+
+    /** Links being read now, and when the last one was asked for. */
+    private val reads = AtomicInteger(0)
+    @Volatile private var lastRead = 0L
 
     /** Unpacks the bundled runtime once and keeps yt-dlp current. Returns the yt-dlp version. */
     suspend fun ensureReady(context: Context): String = withContext(Dispatchers.IO) {
@@ -49,9 +64,12 @@ object YtDlpEngine {
                 true
             }
         }
-        // The daily update downloads from the network: run it on its own, so a slow
-        // or offline connection never holds up start-up or the first link.
-        if (first) updateInBackground(app)
+        // The daily update downloads from the network: run it on its own, once the
+        // app is quiet, so it never holds up start-up or a link just shared.
+        if (first) {
+            lastRead = System.currentTimeMillis()
+            updateInBackground(app)
+        }
         YoutubeDL.getInstance().version(app) ?: ""
     }
 
@@ -80,14 +98,53 @@ object YtDlpEngine {
             .distinct().joinToString(": ").ifEmpty { e.javaClass.simpleName }
 
     private fun updateInBackground(context: Context) {
-        if (!updating.compareAndSet(false, true)) return
+        if (!due(context) || !scheduled.compareAndSet(false, true)) return
         Thread {
             try {
-                updateIfDue(context)
+                val start = System.currentTimeMillis()
+                while (System.currentTimeMillis() - start < QUIET_GIVE_UP_MS) {
+                    val quiet = reads.get() == 0 && System.currentTimeMillis() - lastRead >= QUIET_MS && !busy()
+                    if (quiet) {
+                        // Claim the moment, then look once more: a read that started
+                        // in between sees the flag and waits, or the update steps back.
+                        updating.set(true)
+                        if (reads.get() == 0) {
+                            try {
+                                updateIfDue(context)
+                            } finally {
+                                updating.set(false)
+                            }
+                            return@Thread
+                        }
+                        updating.set(false)
+                    }
+                    Thread.sleep(2_000)
+                }
+            } catch (_: InterruptedException) {
             } finally {
-                updating.set(false)
+                scheduled.set(false)
             }
         }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Counts a link being read, so the daily update waits for a quiet moment,
+     * and holds the read while an update is already replacing yt-dlp.
+     */
+    internal fun <T> reading(block: () -> T): T {
+        reads.incrementAndGet()
+        try {
+            awaitUpdate()
+            return block()
+        } finally {
+            lastRead = System.currentTimeMillis()
+            reads.decrementAndGet()
+        }
+    }
+
+    private fun due(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return System.currentTimeMillis() - prefs.getLong(LAST_UPDATE, 0) >= UPDATE_INTERVAL_MS
     }
 
     /**
@@ -118,11 +175,12 @@ object YtDlpEngine {
     suspend fun fetchInfo(context: Context, url: String): String {
         ensureReady(context)
         return withContext(Dispatchers.IO) {
-            awaitUpdate()
-            val request = baseRequest(context, url)
-            request.addOption("--dump-single-json")
-            request.addOption("--no-playlist")
-            YoutubeDL.getInstance().execute(request).out
+            reading {
+                val request = baseRequest(context, url)
+                request.addOption("--dump-single-json")
+                request.addOption("--no-playlist")
+                YoutubeDL.getInstance().execute(request).out
+            }
         }
     }
 
@@ -130,12 +188,13 @@ object YtDlpEngine {
     suspend fun fetchPlaylist(context: Context, url: String): String {
         ensureReady(context)
         return withContext(Dispatchers.IO) {
-            awaitUpdate()
-            val request = baseRequest(context, url)
-            request.addOption("--flat-playlist")
-            request.addOption("--dump-single-json")
-            request.addOption("--yes-playlist")
-            YoutubeDL.getInstance().execute(request).out
+            reading {
+                val request = baseRequest(context, url)
+                request.addOption("--flat-playlist")
+                request.addOption("--dump-single-json")
+                request.addOption("--yes-playlist")
+                YoutubeDL.getInstance().execute(request).out
+            }
         }
     }
 

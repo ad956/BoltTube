@@ -87,10 +87,14 @@ object GalleryEngine {
      */
     suspend fun fetch(context: Context, url: String): String {
         YtDlpEngine.ensureReady(context)
-        return withContext(Dispatchers.IO) {
+        // Counts as a link being read: the daily update waits, and the reader,
+        // which runs yt-dlp's own code, never starts while an update replaces it.
+        return withContext(Dispatchers.IO) { YtDlpEngine.reading { read(context, url) } }
+    }
+
+    private fun read(context: Context, url: String): String {
+        return run {
             val reader = usesReader(url)
-            // The reader runs yt-dlp's own code: never while an update replaces it.
-            if (reader) YtDlpEngine.awaitUpdate()
             val args = if (reader) listOf("info", url) else listOf("--dump-json", "--", url)
             val p = process(context, url, args).start()
             val err = StringBuilder()

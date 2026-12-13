@@ -231,23 +231,51 @@ class Engine implements EngineEvents {
     throw e;
   });
 
-  Future<MediaInfo> fetchInfo(String url) async {
+  /// Reads of each link, kept for a while so the sheet, the share card and a
+  /// read started on paste all share one run instead of starting their own.
+  final _reads = <String, ({DateTime at, Future<MediaInfo> info})>{};
+  static const _keep = Duration(minutes: 10);
+  static const _keepMax = 20;
+
+  /// What [url] holds. A read already running or finished in the last few
+  /// minutes is reused; a failed one is dropped so a retry reads again.
+  Future<MediaInfo> fetchInfo(String url) {
+    final now = DateTime.now();
+    _reads.removeWhere((_, r) => now.difference(r.at) > _keep);
+    final known = _reads[url];
+    if (known != null) return known.info;
+    if (_reads.length >= _keepMax) _reads.remove(_reads.keys.first);
+    final info = _read(url);
+    _reads[url] = (at: now, info: info);
+    info.then<void>((_) {}, onError: (Object _) {
+      if (identical(_reads[url]?.info, info)) _reads.remove(url);
+    });
+    return info;
+  }
+
+  Future<MediaInfo> _read(String url) async {
     await init();
-    final gallery = prefersGallery(url);
-    GalleryPost? first;
-    if (gallery) {
-      // A carousel: yt-dlp would keep only its clips, so read the photos first.
-      first = await fetchGallery(url);
+    if (prefersGallery(url)) {
+      // A carousel: yt-dlp would keep only its clips, so read the photos with
+      // gallery-dl, and the clip with yt-dlp at the same time.
+      final clip = _guard(() => _api.fetchInfo(url));
+      clip.ignore();
+      final first = await fetchGallery(url);
       if (first != null && first.photos > 0) return first.toInfo(url);
+      try {
+        return MediaInfo.fromJson(jsonDecode(await clip) as Map<String, dynamic>);
+      } on EngineError {
+        // No video here: a post of photos may still be saved.
+        if (first != null) return first.toInfo(url);
+        rethrow;
+      }
     }
     try {
       final json = await _guard(() => _api.fetchInfo(url));
       return MediaInfo.fromJson(jsonDecode(json) as Map<String, dynamic>);
     } on EngineError catch (e) {
-      // No video here: a post of photos may still be saved. A post already
-      // read above is not read again, which only doubled the wait for the error.
-      if (first != null) return first.toInfo(url);
-      if (gallery || e.code == ErrorCode.noSpace || e.code == ErrorCode.network || e.code == ErrorCode.drm) rethrow;
+      // No video here: a post of photos may still be saved.
+      if (e.code == ErrorCode.noSpace || e.code == ErrorCode.network || e.code == ErrorCode.drm) rethrow;
       final post = await fetchGallery(url);
       if (post == null) rethrow;
       return post.toInfo(url);
