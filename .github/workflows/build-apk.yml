@@ -74,18 +74,19 @@ jobs:
         env:
           EXPECTED: 5181dbb7e6d88cee15ef6efaf070005d905142539309f8cd1a3d213a6239240c
         run: |
-          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          for f in build/apks/*.apk; do
-            got=$("$apksigner" verify --print-certs "$f" | grep -m1 'Signer #1 certificate SHA-256 digest:' | awk '{print $NF}')
+          python3 .github/scripts/apk_cert_sha256.py build/apks/*.apk > certs.txt
+          [ -s certs.txt ] || { echo "::error::No APKs to check."; exit 1; }
+          while read -r f got; do
+            name=$(basename "$f")
             if [ "$got" = "$EXPECTED" ]; then
-              echo "::notice title=Signed with the release key::$(basename "$f") $got"
+              echo "::notice title=Signed with the release key::$name $got"
             elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
-              echo "::error title=Wrong signing key::$(basename "$f") is signed with $got, not the release key. Nothing was published."
+              echo "::error title=Wrong signing key::$name is signed with $got, not the release key. Nothing was published."
               exit 1
             else
-              echo "::warning title=Not the release key::$(basename "$f") is signed with $got, so it won't install over a release build."
+              echo "::warning title=Not the release key::$name is signed with $got, so it won't install over a release build."
             fi
-          done
+          done < certs.txt
 
       - uses: actions/upload-artifact@v4
         with:
