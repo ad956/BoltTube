@@ -194,6 +194,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             SavingWidget.onSaved(applicationContext, jobId, spec.title, size)
             notifyResult(
                 card(Hue.DONE, applicationContext.getString(R.string.saved_to, saved.folder))
+                    // A tap opens the Library on this file; Open plays it elsewhere.
+                    .setContentIntent(showSavedIntent())
                     .addAction(0, applicationContext.getString(R.string.action_open), openFileIntent(saved.uri)),
             )
             Result.success(
@@ -418,6 +420,17 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
+
+    /** Opens the app's Library on this job's file, even if the app was closed. */
+    private fun showSavedIntent(): PendingIntent = PendingIntent.getActivity(
+        applicationContext,
+        ("saved$jobId").hashCode(),
+        Intent(applicationContext, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_SHOW_SAVED)
+            .putExtra(MainActivity.EXTRA_JOB, jobId)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
         applicationContext,

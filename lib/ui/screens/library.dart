@@ -15,6 +15,7 @@ import '../../data/models.dart';
 import '../glyphs.dart';
 import '../kit.dart';
 import '../dot_art.dart';
+import '../fx.dart';
 import '../matrix.dart';
 import '../widgets.dart';
 import 'convert_sheet.dart';
@@ -62,8 +63,53 @@ class _LibraryScreenState extends State<LibraryScreen> {
     unawaited(s.prefs.setBool(_gridKey, grid));
   }
 
+  /// The file a tapped "saved" notification asked for, marked for a moment.
+  String? _focus;
+  Timer? _focusTimer;
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    s.focusSaved.addListener(_onFocus);
+    if (s.focusSaved.value != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onFocus());
+  }
+
+  void _onFocus() {
+    final id = s.focusSaved.value;
+    if (id == null || !mounted) return;
+    final r = s.records.where((r) => r.id == id).firstOrNull;
+    setState(() {
+      _focus = id;
+      _selected.clear();
+      // Never let a filter, a search or the Ready to post group hide it.
+      if (r != null) {
+        final kind = switch (_filter) {
+          _Filter.video => MediaKind.video,
+          _Filter.audio => MediaKind.audio,
+          _Filter.photos => MediaKind.image,
+          _Filter.all => null,
+        };
+        if (kind != null && r.kind != kind) _filter = _Filter.all;
+        if (!_matches(r)) _query.clear();
+        if (!_inGroup(r)) _by = LibraryGroup.date;
+      }
+    });
+    // The newest file sits at the top.
+    if (_scroll.hasClients && _scroll.offset > 0) unawaited(_scroll.animateTo(0, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic));
+    _focusTimer?.cancel();
+    // Long enough for a file the app is still catching up on to arrive and be marked.
+    _focusTimer = Timer(const Duration(seconds: 8), () {
+      if (s.focusSaved.value == id) s.focusSaved.value = null;
+      if (mounted) setState(() => _focus = null);
+    });
+  }
+
   @override
   void dispose() {
+    s.focusSaved.removeListener(_onFocus);
+    _focusTimer?.cancel();
+    _scroll.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -128,6 +174,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               backgroundColor: Tone.surface2,
               onRefresh: s.refreshFiles,
               child: CustomScrollView(
+                controller: _scroll,
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
@@ -347,12 +394,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
               childAspectRatio: 0.98,
               children: [
                 for (final r in items)
-                  _LibraryTile(
-                    record: r,
-                    selected: selecting ? _selected.contains(r.id) : null,
-                    onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
-                    onLongPress: () => _toggle(r),
-                    onMenu: () => _actions(r),
+                  _Spotlight(
+                    key: ValueKey('spot ${r.id}'),
+                    on: r.id == _focus,
+                    child: _LibraryTile(
+                      record: r,
+                      selected: selecting ? _selected.contains(r.id) : null,
+                      onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
+                      onLongPress: () => _toggle(r),
+                      onMenu: () => _actions(r),
+                    ),
                   ),
               ],
             ),
@@ -363,12 +414,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
             sliver: SliverList.list(
               children: [
                 for (final r in items)
-                  _LibraryRow(
-                    record: r,
-                    selected: selecting ? _selected.contains(r.id) : null,
-                    onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
-                    onLongPress: () => _toggle(r),
-                    onMenu: () => _actions(r),
+                  _Spotlight(
+                    key: ValueKey('spot ${r.id}'),
+                    on: r.id == _focus,
+                    child: _LibraryRow(
+                      record: r,
+                      selected: selecting ? _selected.contains(r.id) : null,
+                      onTap: selecting ? () => _toggle(r) : () => r.missing ? s.removeRecord(r) : openPlayer(context, s, r),
+                      onLongPress: () => _toggle(r),
+                      onMenu: () => _actions(r),
+                    ),
                   ),
               ],
             ),
@@ -401,6 +456,36 @@ class _LibraryScreenState extends State<LibraryScreen> {
       case 'delete':
         await _delete([r]);
     }
+  }
+}
+
+/// A lilac wash and ring that fade out, on the file a tapped notification
+/// asked for, so the eye finds it among the rows.
+class _Spotlight extends StatelessWidget {
+  const _Spotlight({super.key, required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!on) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 0),
+      // Holds for a moment, then fades; no fade when motion is reduced.
+      duration: Duration(milliseconds: reduceMotion(context) ? 2400 : 3000),
+      curve: reduceMotion(context) ? const Threshold(1) : const Interval(0.45, 1, curve: Curves.easeOut),
+      builder: (context, t, child) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          color: Tone.accent.withValues(alpha: 0.14 * t),
+          borderRadius: BorderRadius.circular(Corner.field),
+          border: Border.all(color: Tone.accent.withValues(alpha: t), width: 1.5),
+        ),
+        child: child,
+      ),
+      child: child,
+    );
   }
 }
 

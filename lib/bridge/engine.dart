@@ -14,6 +14,11 @@ export 'engine.g.dart' show DownloadSpec, JobState, JobUpdate, MediaKind;
 /// Matches PASTE_REQUEST in MainActivity.kt.
 const pasteLinkRequest = 'app-internal://paste';
 
+/// Sent through [Engine.incomingUrls], followed by a job id, when a "saved"
+/// notification is tapped: the app shows that file in the Library.
+/// Matches SAVED_REQUEST in MainActivity.kt.
+const savedRequestPrefix = 'app-internal://saved/';
+
 /// The parts of yt-dlp's JSON the app reads directly. [raw] keeps the rest.
 class MediaInfo {
   MediaInfo({

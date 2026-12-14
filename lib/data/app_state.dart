@@ -101,6 +101,20 @@ class AppState extends ChangeNotifier {
   /// Bumped when a download finishes, so the UI can play its completion effect.
   final ValueNotifier<String?> justFinished = ValueNotifier(null);
 
+  /// The saved file a tapped notification asked for; the Library shows and
+  /// marks it, then clears this.
+  final ValueNotifier<String?> focusSaved = ValueNotifier(null);
+
+  /// A "saved" notification was tapped: take any rows the share card added,
+  /// bring the job's state up to date, and have the Library show it.
+  Future<void> showSaved(String jobId) async {
+    focusSaved.value = jobId;
+    await adoptShared();
+    await reconcile();
+    // A check already running may have read the jobs before the row arrived: check once more.
+    if (_find(jobId)?.isDone != true) await reconcile();
+  }
+
   final _lookedUp = <String>{};
   StreamSubscription<JobUpdate>? _updates;
   StreamSubscription<String>? _incoming;
@@ -175,25 +189,50 @@ class AppState extends ChangeNotifier {
       } catch (e) {
         engineError = mapEngineError('$e');
       }
-      if (engineError == null || !_noBridge(engineError!) || attempt >= 4) break;
+      if (engineError == null || !_noBridge(engineError!) || attempt >= 7) break;
       await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
     }
+    // Still no bridge: the app's screen is not attached yet (it started in the
+    // background, or a tapped notification is still opening it). The engine
+    // has not failed, so don't say "Engine not ready"; the next time the app
+    // comes to the front it asks again.
+    if (engineError != null && _noBridge(engineError!)) engineError = null;
     notifyListeners();
-    if (engineError == null) await takeSharedLink();
+    if (engineVersion != null && engineError == null) {
+      await takeSharedLink();
+      // Jobs could not be checked before the bridge was up: check them now.
+      if (_jobsUnchecked) unawaited(reconcile());
+    }
   }
 
   static bool _noBridge(EngineError e) => e.detail.contains('Unable to establish connection on channel');
 
-  bool _reconciling = false;
+  Future<void>? _reconciling;
+
+  /// True while the last job check could not reach the engine.
+  bool _jobsUnchecked = false;
 
   /// Catches up on jobs that changed without an update reaching the app: while
   /// it was closed, or a missed event. Runs at start, when the app comes back
-  /// to the front, and shortly after any job ends.
-  Future<void> reconcile() async {
-    if (_reconciling) return;
-    _reconciling = true;
+  /// to the front, and shortly after any job ends. A call while one runs
+  /// waits for that one.
+  Future<void> reconcile() => _reconciling ??= _reconcile().whenComplete(() => _reconciling = null);
+
+  Future<void> _reconcile() async {
     try {
-      final jobs = await engine.listJobs();
+      // Right after a tap on a notification the screen may still be setting up
+      // its side of the bridge: wait a little and ask again rather than give up.
+      List<JobUpdate> jobs;
+      for (var attempt = 0; ; attempt++) {
+        try {
+          jobs = await engine.listJobs();
+          break;
+        } on EngineError catch (e) {
+          if (!_noBridge(e) || attempt >= 5) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: 300 * (attempt + 1)));
+        }
+      }
+      _jobsUnchecked = false;
       final byId = {for (final j in jobs) j.jobId: j};
       var changed = false;
       for (final r in records.where((r) => r.isActive || (r.isDone && r.mediaUri == null)).toList()) {
@@ -232,8 +271,7 @@ class AppState extends ChangeNotifier {
       }
     } catch (_) {
       // The engine is unreachable for now; the next reconcile tries again.
-    } finally {
-      _reconciling = false;
+      _jobsUnchecked = true;
     }
   }
 
@@ -743,6 +781,7 @@ class AppState extends ChangeNotifier {
     _updates?.cancel();
     _incoming?.cancel();
     _reconcileSoon?.cancel();
+    focusSaved.dispose();
     justFinished.dispose();
     super.dispose();
   }

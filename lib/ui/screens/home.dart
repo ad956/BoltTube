@@ -96,8 +96,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     // Jobs may have moved while the app was in the background.
     unawaited(s.reconcile());
-    // A start that failed (often while the app was in the background) gets another go.
-    if (s.engineError != null) unawaited(s.retryEngine());
+    // A start that failed or never reached the engine (often while the app was
+    // in the background) gets another go.
+    if (s.engineError != null || s.engineVersion == null) unawaited(s.retryEngine());
+    // Rows the share card added while the app was away.
+    unawaited(s.adoptShared());
     // A link shared while the app ran with no screen open waits until now.
     unawaited(s.takeSharedLink());
     unawaited(s.reloadSettings());
@@ -109,6 +112,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final url = s.incomingUrl;
     if (url != null && mounted) {
       s.takeIncomingUrl();
+      if (url.startsWith(savedRequestPrefix)) {
+        // A tapped "saved" notification: straight to the Library, which marks the file.
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        widget.onOpenLibrary();
+        unawaited(s.showSaved(url.substring(savedRequestPrefix.length)));
+        return;
+      }
       if (url == pasteLinkRequest) {
         // The widget's Paste link: read the clipboard now the app has focus.
         unawaited(_checkClipboard().then((_) => mounted ? _paste() : null));

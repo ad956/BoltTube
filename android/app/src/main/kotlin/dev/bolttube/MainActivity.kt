@@ -100,6 +100,13 @@ class MainActivity : AudioServiceActivity() {
         /** Handed to Dart in place of a link; matches pasteLinkRequest in lib/bridge/engine.dart. */
         const val PASTE_REQUEST = "app-internal://paste"
 
+        /** Sent by a tap on a "saved" notification, with the job in [EXTRA_JOB]. */
+        const val ACTION_SHOW_SAVED = "dev.bolttube.SHOW_SAVED"
+        const val EXTRA_JOB = "job"
+
+        /** Handed to Dart with the job id after it; matches savedRequestPrefix in lib/bridge/engine.dart. */
+        const val SAVED_REQUEST = "app-internal://saved/"
+
         /** Lives as long as the shared engine, not one activity. */
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         private var events: EngineEvents? = null
@@ -110,9 +117,13 @@ class MainActivity : AudioServiceActivity() {
         /** True once Dart has run its start-up and taken the first pending link. */
         private var dartAsked = false
 
-        /** The link in a shared text, or [PASTE_REQUEST] for the widget's button. */
+        /**
+         * The link in a shared text, [PASTE_REQUEST] for the widget's button, or
+         * [SAVED_REQUEST] and the job for a tapped "saved" notification.
+         */
         fun sharedUrl(intent: Intent?): String? {
             if (intent?.action == ACTION_PASTE) return PASTE_REQUEST
+            if (intent?.action == ACTION_SHOW_SAVED) return intent.getStringExtra(EXTRA_JOB)?.let { SAVED_REQUEST + it }
             if (intent?.action != Intent.ACTION_SEND) return null
             val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
             return Regex("""https?://\S+""").find(text)?.value
