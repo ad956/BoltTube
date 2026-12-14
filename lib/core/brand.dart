@@ -3,7 +3,7 @@
 /// changes where new files land, so change it together with the name.
 const appName = 'BoltTube';
 
-const appVersion = '0.1.0';
+const appVersion = '1.0.0';
 
 /// The CI run that built this copy; 0 for a build made by hand.
 const appBuild = int.fromEnvironment('BUILD_NUMBER');

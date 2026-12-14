@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:bolttube/bridge/engine.dart';
+import 'package:bolttube/core/brand.dart';
 import 'package:bolttube/core/qualities.dart';
 import 'package:bolttube/core/share_ready.dart';
 import 'package:bolttube/core/tint.dart';
@@ -285,7 +286,7 @@ void main() {
 
     test('nothing shows when the newest release is this version', () async {
       final state = await fakeState();
-      state.fetchRelease = () async => release('v0.1.0');
+      state.fetchRelease = () async => release('v$appVersion');
       await state.checkAppUpdate(force: true);
       expect(state.appUpdate, isNull);
     });
