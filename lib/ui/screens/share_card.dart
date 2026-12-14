@@ -264,12 +264,11 @@ class _ShareCardState extends State<ShareCard> {
             GalleryPicker(post: post, off: _off, strip: true, size: 72, onChanged: (v) => setState(() => _off = v)),
             const SizedBox(height: 10),
           ],
-          _ChoiceTile(
-            filled: true,
-            glyph: Glyph.download,
+          // One plain button, the download sheet's: a post has no size to wait for,
+          // so the tall Best and Audio tile only showed an empty bar here.
+          PrimaryButton(
             label: galleryButtonLabel(post, _off),
-            detail: null,
-            busy: _starting == ShareChoice.best,
+            leading: AnimatedDownloadGlyph(active: _starting == ShareChoice.best, size: 19, color: Tone.onPrimary),
             onTap: busy || _off.length == post.items.length ? null : () => _start(ShareChoice.best),
           ),
         ] else

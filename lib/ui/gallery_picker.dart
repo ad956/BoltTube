@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,8 +12,8 @@ import 'widgets.dart';
 /// [off] holds the left-out items' places in the post (from 1).
 ///
 /// Tiles are 4:5, the shape of a post. A ticked tile wears a lilac ring and a
-/// filled check; a left-out one shrinks a little and fades. Each tile carries
-/// its place in the post, with a play mark on a clip.
+/// filled check; a left-out one shrinks a touch and dims a little, still clearly
+/// tappable. Each tile carries its place in the post, with a play mark on a clip.
 class GalleryPicker extends StatelessWidget {
   const GalleryPicker({super.key, required this.post, required this.off, required this.onChanged, this.size = 76, this.strip = false});
 
@@ -19,13 +21,27 @@ class GalleryPicker extends StatelessWidget {
   final Set<int> off;
   final ValueChanged<Set<int>> onChanged;
 
-  /// Each tile's width; its height is a quarter more.
+  /// Each tile's widest width; its height is a quarter more.
   final double size;
 
-  /// One scrolling row, for the share card; otherwise a wrapping grid.
+  /// One row, for the share card; otherwise a wrapping grid.
   final bool strip;
 
   static const _gap = 8.0;
+
+  /// The narrowest a strip tile gets before the row scrolls instead.
+  static const minStripTile = 52.0;
+
+  /// A strip tile's width in [width]: every tile when they all fit at
+  /// [minStripTile] or wider (up to [max]); otherwise whole tiles plus half of
+  /// the next, so the cut tile at the edge shows there is more to scroll to.
+  static double stripTileSize(double width, int count, double max) {
+    if (count <= 0) return max;
+    final fit = (width - (count - 1) * _gap) / count;
+    if (fit >= minStripTile) return math.min(fit, max).floorToDouble();
+    final whole = ((width - max / 2) / (max + _gap)).ceil().clamp(1, count);
+    return math.max(minStripTile, (width - whole * _gap) / (whole + 0.5)).floorToDouble();
+  }
 
   void _toggle(int index) {
     HapticFeedback.selectionClick();
@@ -35,12 +51,14 @@ class GalleryPicker extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => strip
-      ? _build(size)
-      : LayoutBuilder(
-          // Four to a row, filling the width.
-          builder: (context, box) => _build(box.maxWidth.isFinite ? ((box.maxWidth - 3 * _gap) / 4).floorToDouble() : size),
-        );
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if (!box.maxWidth.isFinite) return _build(size);
+      // A strip sizes its tiles to the card's width, so none is hidden past its
+      // edge; a grid puts four to a row, filling the width.
+      return _build(strip ? stripTileSize(box.maxWidth, post.items.length, size) : ((box.maxWidth - 3 * _gap) / 4).floorToDouble());
+    },
+  );
 
   Widget _build(double size) {
     final total = post.items.length;
@@ -75,7 +93,6 @@ class GalleryPicker extends StatelessWidget {
             height: size * 1.25,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
               itemCount: tiles.length,
               separatorBuilder: (_, _) => const SizedBox(width: _gap),
               itemBuilder: (_, i) => tiles[i],
@@ -142,7 +159,7 @@ class _Tile extends StatelessWidget {
         child: AnimatedScale(
           duration: _quick,
           curve: Curves.easeOut,
-          scale: on ? 1 : 0.92,
+          scale: on ? 1 : 0.96,
           child: SizedBox(
             width: size,
             height: height,
@@ -151,7 +168,7 @@ class _Tile extends StatelessWidget {
               children: [
                 AnimatedOpacity(
                   duration: _quick,
-                  opacity: on ? 1 : 0.4,
+                  opacity: on ? 1 : 0.72,
                   child: MediaThumb(
                     seed: '$seed ${item.index}',
                     kind: MediaKind.image,
